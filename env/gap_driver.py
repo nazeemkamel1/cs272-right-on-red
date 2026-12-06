@@ -21,7 +21,7 @@ from env.observation import (
 
 SLOWER, IDLE, FASTER = 0, 1, 2
 HIDDEN_SPEED = 10.0  # speed limit, used for a car we only know is there
-HIDDEN_NEAR_DIST = 32.0  # cars farther than this are behind the building when the ego is at the line
+HIDDEN_NEAR_DIST = 24.0  # a car farther than this from the conflict point is behind the building when the ego is at the line
 
 
 class GapDriver:

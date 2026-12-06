@@ -46,7 +46,7 @@ def se(x):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--episodes", type=int, default=200)
-    parser.add_argument("--seed0", type=int, default=20000)
+    parser.add_argument("--seed0", type=int, default=40000)
     parser.add_argument("--gap", type=float, default=4.0)
     args = parser.parse_args()
 

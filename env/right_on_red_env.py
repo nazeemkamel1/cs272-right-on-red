@@ -44,6 +44,7 @@ class RightOnRedEnv(IntersectionEnv):
             "other_vehicles_type": "env.vehicles.BackgroundVehicle",
             "spawn_probability": 0.6,
             "spawn_arms": [1],
+            "spawn_speed": 10.0,
             "intent_probs": {"right": 0.2, "straight": 0.6, "left": 0.2},
             "lanes_per_direction": 1,
             "building": {"x_min": -40, "x_max": -6, "y_min": 6, "y_max": 40},
@@ -104,7 +105,7 @@ class RightOnRedEnv(IntersectionEnv):
         vehicle = BackgroundVehicle.make_on_lane(
             self.road, (f"o{entry}", f"ir{entry}", 0),
             longitudinal=longitudinal + 5.0 + rng.normal() * position_deviation,
-            speed=8.0 + rng.normal() * speed_deviation)
+            speed=self.config["spawn_speed"] + rng.normal() * speed_deviation)
         for v in self.road.vehicles:
             if np.linalg.norm(v.position - vehicle.position) < 15:
                 return

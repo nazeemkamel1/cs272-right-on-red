@@ -16,6 +16,7 @@ We checked these in highway-env 1.12.2. Where it differs from the original write
 - Road A is horizontal (west and east arms). Road B is the ego's road and is red for the whole episode. All background traffic spawns on road A, on the west arm only (`spawn_arms` is `[1]`). With cars on both arms, east cars turning left crossed the west cars' lane and the cars crashed into each other, leaving wrecks in the intersection.
 - The only stream that can hit the ego is west-arm cars going straight. West-arm cars that turn never cross the ego's path. This is why all the region requests are about the west arm.
 - The default IDM drivers slow down for the ego, which shrinks the gap between knowing and not knowing. So we use background cars that do not yield.
+- Background cars spawn at 10 m/s, the lane speed limit. With the ego stopped at the line, a west-arm car first becomes visible about 24 m from the conflict point.
 - Policy frequency is 5 Hz, simulation frequency 15 Hz, episode length 20 s.
 
 ## 3. Shared types
@@ -167,4 +168,5 @@ Where they differ, this note is current.
 - Candidate action sequences are "wait k steps, then go".
 - Cross traffic comes from the west arm only, 60% of it going straight, and it does not yield.
 - "Full communication" means asking both regions every step while the ego is waiting.
+- Traffic speed was raised to the lane limit so that driving without information is clearly riskier.
 - The scenario was tuned with the hand-coded driver until free information gave a clear gap, as the assignment asks.
