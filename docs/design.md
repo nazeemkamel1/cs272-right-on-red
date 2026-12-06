@@ -13,8 +13,8 @@ We checked these in highway-env 1.12.2. Where it differs from the original plan,
 - Corners are numbered 0 = south, 1 = west, 2 = north, 3 = east. On screen, south is +y.
 - The ego starts on `("o0", "ir0", 0)` and uses `destination: "o3"`. Its route is `("o0","ir0",0)`, `("ir0","il3",None)`, `("il3","o3",None)`. Only speed is controlled. Steering follows the route.
 - Ego actions are `Discrete(3)`: 0 slower, 1 idle, 2 faster (target speeds 0, 4.5, 9).
-- Road A is horizontal (west and east arms). Road B is the ego's road and is red for the whole episode. All background traffic spawns on road A.
-- The only stream that can hit the ego is west-arm cars going straight. East-arm cars and west-arm cars that turn never cross the ego's path. This is why all the region requests are about the west arm.
+- Road A is horizontal (west and east arms). Road B is the ego's road and is red for the whole episode. All background traffic spawns on road A, on the west arm only (`spawn_arms` is `[1]`). With cars on both arms, east cars turning left crossed the west cars' lane and the cars crashed into each other, leaving wrecks in the intersection.
+- The only stream that can hit the ego is west-arm cars going straight. West-arm cars that turn never cross the ego's path. This is why all the region requests are about the west arm.
 - The default IDM drivers slow down for the ego, which shrinks the gap between knowing and not knowing. So we use background cars that do not yield.
 - Policy frequency is 5 Hz, simulation frequency 15 Hz, episode length 20 s.
 
@@ -81,7 +81,7 @@ Rules for replies:
 - A reply only lasts one step. It shows up in the observation of the step it was asked in and is gone after the next `step()`. Remembering it is the world model's job. Keeping it would mean tracking which car it was about as cars move between regions.
 - A view reply is the lead car's own occlusion-masked list of up to four cars, in the slot format (no intents). It excludes the lead car itself and the ego. It costs `VIEW_DIM` floats, which is 640 bits. An EMPTY answer to a view request also costs 640 bits.
 - No simulation time passes during a request.
-- The west-car intent mix starts at 1/3 right, 1/3 straight, 1/3 left. We may change it if Gate 1 needs it.
+- The west-car intent mix is 0.2 right, 0.6 straight, 0.2 left (`intent_probs`). It was 1/3 each at first. We raised the straight share so that missing information matters more (see `experiments/gate1.py`).
 
 ## 6. Rewards and episode end
 

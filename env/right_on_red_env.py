@@ -1,8 +1,8 @@
 """Right turn on red with a building that hides the cross traffic. See docs/design.md.
 
 Corners: 0 south, 1 west, 2 north, 3 east. Screen y points down, so south is +y.
-The ego starts on the south arm and turns right onto the east arm. Road A (west and east
-arms) carries all the background traffic. Road B (the ego's road) is red all episode.
+The ego starts on the south arm and turns right onto the east arm. Road A carries all the
+background traffic, and it comes from the west arm. Road B (the ego's road) is red all episode.
 """
 import numpy as np
 from gymnasium import spaces
@@ -43,8 +43,8 @@ class RightOnRedEnv(IntersectionEnv):
             "neighbour_vehicles_connected_lanes": True,
             "other_vehicles_type": "env.vehicles.BackgroundVehicle",
             "spawn_probability": 0.6,
-            "spawn_arms": [1, 3],
-            "intent_probs": {"right": 1 / 3, "straight": 1 / 3, "left": 1 / 3},
+            "spawn_arms": [1],
+            "intent_probs": {"right": 0.2, "straight": 0.6, "left": 0.2},
             "lanes_per_direction": 1,
             "building": {"x_min": -40, "x_max": -6, "y_min": 6, "y_max": 40},
             "sensor_range": 60,

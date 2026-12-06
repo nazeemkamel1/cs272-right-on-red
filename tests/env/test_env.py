@@ -80,7 +80,7 @@ def test_building_is_clear_of_every_lane(make_env):
                     assert not env.building.contains(Point(*lane.position(s, 0)))
 
 
-def test_only_west_and_east_cars_are_spawned(make_env):
+def test_only_west_cars_are_spawned(make_env):
     env = make_env(5)
     seen = set()
     for _ in range(150):
@@ -88,7 +88,7 @@ def test_only_west_and_east_cars_are_spawned(make_env):
         seen |= {v.entry_corner for v in env.background_vehicles()}
         if term or trunc:
             env.reset()
-    assert seen == {1, 3}
+    assert seen == {1}
 
 
 def test_recorded_intent_matches_route(make_env):
@@ -287,7 +287,7 @@ def test_background_car_does_not_brake_for_the_ego(make_env):
 
 def test_driving_into_cross_traffic_is_a_crash(make_env):
     env = empty_env(make_env, at_line=False)
-    add_car(env, Intent.STRAIGHT, 60)  # arrives at the exit lane just as the ego does
+    add_car(env, Intent.STRAIGHT, 52)  # arrives at the exit lane just as the ego does
     total = 0.0
     for _ in range(80):
         action = 2 if env.stopped_yet else (1 if env.vehicle.position[1] > 26 else 0)
@@ -300,8 +300,7 @@ def test_driving_into_cross_traffic_is_a_crash(make_env):
 
 
 def test_registered_with_gymnasium():
-    # Run in a fresh interpreter: under pytest, tests/env shadows the env package, so its
-    # __init__ (where the registration lives) is not the one that gets imported here.
+    # Run in a fresh interpreter so the registration in env/__init__.py really runs.
     code = ("import gymnasium, env; e = gymnasium.make('right-on-red-v0'); "
             "obs, _ = e.reset(seed=0); assert obs.shape == (82,); assert hasattr(e.unwrapped, 'request')")
     subprocess.run([sys.executable, "-c", code], check=True)
