@@ -3,12 +3,15 @@
 Usage: python -m experiments.sweep --model models/real_b.pt \
            --policies models/request_seed0.pt models/request_seed1.pt models/request_seed2.pt \
            --episodes 100 --csv models/sweep.csv
-Every method runs on the same episode seeds. The CSV has one row per (method, c, policy seed);
+Every method runs on the same episode seeds. No communication and full communication do not depend on
+c or on the policy, so each runs once and the rows for every c are made from the same episodes; only
+net_return changes with c. With --workers N the independent jobs run in N processes. The CSV has one row per (method, c, policy seed);
 the baselines that do not depend on a trained policy have policy_seed -1. "drive_return" does
 not include request costs, "net_return" does.
 """
 import argparse
 import csv
+import multiprocessing as mp
 
 import numpy as np
 import torch
@@ -63,6 +66,42 @@ def full_comm_episodes(e, model, seeds, args):
     return out
 
 
+def baseline_rows(method, eps, c_grid):
+    """One row per c from a single set of episodes of a baseline that does not depend on c."""
+    return [summarize(method, c, -1, eps) for c in c_grid]
+
+
+_cache = {}
+
+
+def load_all(args):
+    """Each process loads the model and policies once."""
+    if not _cache:
+        torch.set_num_threads(args.threads)
+        _cache["model"] = load(args.model, "cpu")
+        _cache["policies"] = [load_policy(p) for p in args.policies]
+    return _cache["model"], _cache["policies"]
+
+
+def run_job(job):
+    """job = (args, kind, c, policy_seed). Returns the list of CSV rows for that job."""
+    args, kind, c, ps = job
+    model, policies = load_all(args)
+    seeds = [args.seed + i for i in range(args.episodes)]
+    e = RequestEnv(model, c, args.n_seqs, args.horizon, args.n_samples, args.scripted_stop)
+    if kind == "none":
+        return baseline_rows("none", run_request_env(e, lambda o: 0, seeds), args.c_grid)
+    if kind == "full":
+        return baseline_rows("full", full_comm_episodes(e, model, seeds, args), args.c_grid)
+    policy = policies[ps]
+    eps = run_request_env(e, lambda o: policy.act(o, greedy=True), seeds)
+    # Random request at the policy's rate: ask with this chance per decision, any region.
+    p = sum(ep["requests"] for ep in eps) / max(1, sum(ep["decisions"] for ep in eps))
+    rng = np.random.default_rng(ps)
+    pick = lambda o: int(rng.integers(1, 3)) if rng.random() < p else 0
+    return [summarize("rl", c, ps, eps), summarize("random", c, ps, run_request_env(e, pick, seeds))]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
@@ -75,38 +114,40 @@ def main(argv=None):
     ap.add_argument("--n_samples", type=int, default=8)
     ap.add_argument("--scripted_stop", action="store_true")
     ap.add_argument("--threads", type=int, default=2)
+    ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--csv", required=True)
     args = ap.parse_args(argv)
+    if args.workers > 1:
+        args.threads = 1  # one thread per process
 
-    torch.set_num_threads(args.threads)
-    model = load(args.model, "cpu")
-    policies = [load_policy(p) for p in args.policies]
-    seeds = [args.seed + i for i in range(args.episodes)]
-    rows = []
+    c0 = args.c_grid[0]
+    jobs = [(args, "none", c0, -1), (args, "full", c0, -1)]
+    jobs += [(args, "rl", c, ps) for c in args.c_grid for ps in range(len(args.policies))]
 
-    def add(method, c, ps, eps):
-        rows.append(summarize(method, c, ps, eps))
-        r = rows[-1]
-        print(f"c {c:<6} {method:14s} seed {ps:2d}  drive {r['drive_return']:7.3f}  success {r['success']:.2f}"
-              f"  collision {r['collision']:.2f}  req/ep {r['requests']:5.2f}  bits/ep {r['bits']:6.1f}", flush=True)
+    f = open(args.csv, "w", newline="")
+    w = None
+    n_done = 0
 
-    for c in args.c_grid:
-        e = RequestEnv(model, c, args.n_seqs, args.horizon, args.n_samples, args.scripted_stop)
-        add("none", c, -1, run_request_env(e, lambda o: 0, seeds))
-        add("full", c, -1, full_comm_episodes(e, model, seeds, args))
-        for ps, policy in enumerate(policies):
-            eps = run_request_env(e, lambda o: policy.act(o, greedy=True), seeds)
-            add("rl", c, ps, eps)
-            # Random request at the policy's rate: ask with this chance per decision, any region.
-            p = sum(ep["requests"] for ep in eps) / max(1, sum(ep["decisions"] for ep in eps))
-            rng = np.random.default_rng(ps)
-            pick = lambda o: int(rng.integers(1, 3)) if rng.random() < p else 0
-            add("random", c, ps, run_request_env(e, pick, seeds))
-
-    with open(args.csv, "w", newline="") as f:
-        w = csv.DictWriter(f, list(rows[0]))
-        w.writeheader()
+    def finished(rows):
+        nonlocal w, n_done
+        if w is None:
+            w = csv.DictWriter(f, list(rows[0]))
+            w.writeheader()
         w.writerows(rows)
+        f.flush()
+        n_done += 1
+        r = rows[0]
+        print(f"job {n_done}/{len(jobs)} done: {r['method']} c {r['c']} seed {r['policy_seed']}  "
+              f"drive {r['drive_return']:.3f}  success {r['success']:.2f}", flush=True)
+
+    if args.workers > 1:
+        with mp.get_context("spawn").Pool(args.workers) as pool:
+            for rows in pool.imap_unordered(run_job, jobs):
+                finished(rows)
+    else:
+        for job in jobs:
+            finished(run_job(job))
+    f.close()
     print(f"wrote {args.csv}")
 
 
