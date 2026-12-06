@@ -137,9 +137,11 @@ def test_message_is_remembered():
     t = 2
     msg = b.msg.clone()
     msg[:, t] = intent_reply()
-    # the sampled latent can match by chance, so try a few seeds
+    # a fresh model only nudges the logits, so the sampled class can match by chance
+    with torch.no_grad():
+        m.post_net[0].weight[:, -CFG.hidden:] *= 30
     differs = [not torch.equal(run(m, b, k).d[:, t + 1], run(m, replace(b, msg=msg), k).d[:, t + 1])
-               for k in range(5)]
+               for k in range(10)]
     assert any(differs)
 
 
