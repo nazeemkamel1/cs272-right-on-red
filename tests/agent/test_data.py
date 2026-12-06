@@ -3,7 +3,7 @@ import torch
 
 from agent.world_model.data import SequenceSampler, load_episodes
 from agent.world_model.interface import ACTION_IDLE
-from agent.world_model.toy_data import generate_episode, write_dataset
+from tests.agent.toy_episodes import generate_episode, write_dataset
 from env.observation import CORE_DIM, MSG_DIM, N_REGIONS
 
 

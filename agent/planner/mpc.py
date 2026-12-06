@@ -14,7 +14,7 @@ def sample_sequences(n_seqs: int, horizon: int, generator=None, device="cpu",
 
     Every sequence is "wait, then go": a waiting part of SLOWER/IDLE actions held for a few steps,
     then FASTER until the end. wait_actions are the actions allowed while waiting (the last one is
-    used for the "idle for k steps" rows). This matches the toy, where the turn cannot be undone once it
+    used for the "idle for k steps" rows). This matches the env, where the turn cannot be undone once it
     starts, and it keeps the plans in the kind of action sequences the model was trained on.
     The first rows are the constant sequences (all SLOWER, all IDLE, all FASTER) and "idle for k
     steps, then FASTER" for every k, so the main candidates are always tried.

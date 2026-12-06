@@ -3,7 +3,7 @@ import json
 import numpy as np
 
 from agent.world_model.data import SequenceSampler, load_episodes
-from agent.world_model.toy_data import generate_episode
+from tests.agent.toy_episodes import generate_episode
 from env.gap_driver import FASTER, SLOWER, GapDriver
 from env.intent import Intent, exit_corner_for
 from env.vehicles import BackgroundVehicle

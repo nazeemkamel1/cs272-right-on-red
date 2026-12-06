@@ -1,10 +1,7 @@
-import numpy as np
 import torch
 
 from agent.planner.mpc import plan, sample_sequences
 from agent.world_model.interface import ACTION_FASTER, ACTION_IDLE, ACTION_SLOWER
-from agent.world_model.toy_data import ToyEnv, generate_episode
-from env.messages import Region
 
 
 class FakeModel:
@@ -36,34 +33,3 @@ def test_plan_is_deterministic_given_generator():
     b = sample_sequences(100, 30, torch.Generator().manual_seed(3))
     c = sample_sequences(100, 30, torch.Generator().manual_seed(4))
     assert torch.equal(a, b) and not torch.equal(a, c)
-
-
-def test_env_reproduces_generated_episode():
-    env = ToyEnv()
-    n_requests = 0
-    for seed in range(40):
-        ep = generate_episode(seed)
-        env.reset(seed)
-        T = len(ep["action"])
-        for t in range(T + 1):
-            for r in range(2):
-                if ep["req_mask"][t, r, 0]:
-                    env.request(Region(r))
-                    n_requests += 1
-            assert np.array_equal(env.obs(), ep["obs"][t]), (seed, t)
-            if t == T:
-                break
-            obs, reward, term, trunc, outcome = env.step(int(ep["action"][t]))
-            assert reward == ep["reward"][t] and term == ep["terminated"][t]
-            assert trunc == ep["truncated"][t] and outcome == ep["outcome"][t]
-    assert n_requests > 0
-
-
-def test_env_replies_by_region():
-    from agent.world_model.toy_data import ToyConfig
-    from env.intent import Intent
-    from env.messages import Status
-    from agent.world_model.toy_data import ToySim
-    sim = ToySim(ToyConfig(), (60.0, 8.0, Intent.LEFT))
-    assert sim.reply(Region.FAR).status == Status.CONTENT and sim.reply(Region.FAR).intent == Intent.LEFT
-    assert sim.reply(Region.NEAR).status == Status.EMPTY

@@ -1,6 +1,6 @@
-"""Toy hidden-intent world: one west-arm car, an ego waiting to turn.
+"""Small synthetic episodes in the npz format described in docs/design.md.
 
-Writes episodes in the npz format described in docs/design.md.
+One west-arm car and an ego waiting to turn. Used by the tests as a cheap source of episodes.
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def _region(dist: float, cfg: ToyConfig) -> Region:
 
 
 class ToySim:
-    """The toy dynamics for one episode. `rollout` and `ToyEnv` both step this."""
+    """The dynamics of one episode."""
 
     def __init__(self, cfg: ToyConfig, car):
         self.cfg = cfg
@@ -103,50 +103,6 @@ class ToySim:
         elif crash:
             reward += R_CRASH
         return reward, crash or arrived, 2 if crash else 1 if arrived else 0
-
-
-class ToyEnv:
-    """Step-wise toy simulator: reset from a seed, ask for replies, step with an action.
-
-    Draws the episode the same way generate_episode does. The observation returned by
-    reset/step has no message; call request() and read `message` for the replies of this step.
-    """
-
-    def __init__(self, cfg: ToyConfig = ToyConfig()):
-        self.cfg = cfg
-
-    def reset(self, seed: int) -> np.ndarray:
-        rng = np.random.default_rng(seed)
-        cfg = self.cfg
-        has_car = rng.random() < cfg.p_car
-        u = rng.random()
-        dist = rng.uniform(*cfg.start_dist_range)
-        speed = rng.uniform(*cfg.car_speed_range)
-        intent = Intent(int(np.searchsorted(np.cumsum(cfg.intent_probs), u, side="right").clip(0, 2)))
-        self.sim = ToySim(cfg, (dist, speed, intent) if has_car else None)
-        self.t = 0
-        self.replies = {}
-        return self.obs()
-
-    def obs(self) -> np.ndarray:
-        return np.concatenate([self.sim.core_obs(), self.message])
-
-    @property
-    def message(self) -> np.ndarray:
-        return encode_message(self.replies)
-
-    def request(self, region: Region) -> Reply:
-        """Ask a region for its lead car's intent. No time passes."""
-        self.replies[(Region(region), RequestKind.INTENT)] = self.sim.reply(Region(region))
-        return self.replies[(Region(region), RequestKind.INTENT)]
-
-    def step(self, action: int):
-        """Returns obs, reward, terminated, truncated, outcome. Replies last one step."""
-        reward, terminated, outcome = self.sim.step(action == ACTION_FASTER)
-        self.t += 1
-        self.replies = {}
-        truncated = not terminated and self.t >= self.cfg.max_steps
-        return self.obs(), reward, terminated, truncated, outcome
 
 
 def rollout(cfg: ToyConfig, rng, car, go_step=None, reveal_p=0.4) -> dict:

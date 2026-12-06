@@ -7,7 +7,7 @@ import torch
 
 from agent.world_model.model import ModelConfig, WorldModelNet
 from agent.world_model.rssm import RSSMConfig
-from agent.world_model.toy_data import write_dataset
+from tests.agent.toy_episodes import write_dataset
 
 ROOT = Path(__file__).resolve().parents[2]
 

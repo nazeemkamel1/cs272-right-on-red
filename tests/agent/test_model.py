@@ -5,7 +5,7 @@ import torch
 from agent.world_model.data import SequenceSampler
 from agent.world_model.model import ModelConfig, WorldModelNet
 from agent.world_model.rssm import RSSMConfig
-from agent.world_model.toy_data import generate_episode
+from tests.agent.toy_episodes import generate_episode
 from env.intent import Intent
 from env.messages import Region, Reply, RequestKind, Status
 from env.observation import CORE_DIM, N_REGIONS

@@ -5,7 +5,7 @@ from agent.world_model.dreamer import DreamerModel, load
 from agent.world_model.interface import GAMMA, encode_message, no_message
 from agent.world_model.model import ModelConfig, WorldModelNet
 from agent.world_model.rssm import RSSMConfig
-from agent.world_model.toy_data import generate_episode
+from tests.agent.toy_episodes import generate_episode
 from env.intent import N_INTENT_CLASSES, Intent
 from env.messages import Region, Reply, RequestKind, Status
 from env.observation import CORE_DIM, N_REGIONS
