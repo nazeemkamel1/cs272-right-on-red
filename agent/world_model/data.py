@@ -74,12 +74,14 @@ class SequenceSampler:
         for b in range(B):
             ep = self.eps[int(self.rng.integers(len(self.eps)))]
             n_obs = len(ep["obs"])
-            start = int(self.rng.integers(n_obs))
-            # Windows that run past the end of the episode are padded with zeros.
+            # Never start on the last observation: that gives a one-step window that is terminal.
+            start = int(self.rng.integers(n_obs - 1))
+            # Windows that run past the end of the episode are padded. Inputs get zeros, labels get -1.
             n = min(L, n_obs - start)
             mask[b, :n] = True
             for k, a in ep.items():
-                window = np.zeros((L,) + a.shape[1:], a.dtype)
+                fill = -1 if k in ("true_intent", "msg_intent") else 0
+                window = np.full((L,) + a.shape[1:], fill, a.dtype)
                 window[:n] = a[start:start + n]
                 out[k].append(window)
         t = {k: torch.from_numpy(np.stack(v)) for k, v in out.items()}

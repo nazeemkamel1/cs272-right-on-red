@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from agent.world_model.toy_data import write_dataset
+from env.intent import EMPTY_CLASS
 
 
 def summarize(name: str, paths: list[Path]) -> str:
@@ -16,7 +17,7 @@ def summarize(name: str, paths: list[Path]) -> str:
     out = np.array([e["outcome"][-1] for e in eps])
     first_int = []  # intent mix: first non-EMPTY true label of each episode
     for e in eps:
-        lab = e["true_intent"][e["true_intent"] < 3]
+        lab = e["true_intent"][e["true_intent"] < EMPTY_CLASS]
         if lab.size:
             first_int.append(int(lab[0]))
     mix = np.bincount(first_int, minlength=3) / max(len(first_int), 1)

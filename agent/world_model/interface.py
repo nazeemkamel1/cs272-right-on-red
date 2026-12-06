@@ -38,7 +38,10 @@ class WorldModel(Protocol):
         """Advance one env step (posterior update)."""
 
     def update_message(self, state: Any, msg) -> Any:
-        """Fold in an extra reply within the same step; no time advance."""
+        """Fold in replies within the same step; no time advance.
+
+        msg is the full message block for this step (all replies so far), not just the newest one.
+        It replaces the earlier block."""
 
     def record_action(self, state: Any, action) -> Any:
         """Store a_t for the next `observe`."""
@@ -47,7 +50,10 @@ class WorldModel(Protocol):
         """float32 [B, N, K]: discounted imagined return per (state, sequence, sample), gamma=0.99."""
 
     def message_probs(self, state: Any) -> Tensor:
-        """float32 [B, N_REGIONS, N_INTENT_CLASSES]: p(reply) over {RIGHT, STRAIGHT, LEFT, EMPTY}."""
+        """float32 [B, N_REGIONS, N_INTENT_CLASSES]: p(reply) over {RIGHT, STRAIGHT, LEFT, EMPTY}.
+
+        Predicted from the state before this step's message is folded in. Its target is the reply
+        received at this step."""
 
 
 def _set_not_asked(blk: np.ndarray) -> None:

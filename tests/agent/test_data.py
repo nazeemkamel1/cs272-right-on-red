@@ -70,3 +70,22 @@ def test_inputs_never_use_privileged_arrays():
     b = SequenceSampler(dirty, 20, 8, seed=1, device=torch.device("cpu")).sample()
     for f in ("obs", "msg", "prev_action", "reward", "terminated", "is_first", "mask"):
         assert torch.equal(getattr(a, f), getattr(b, f)), f
+
+
+def test_padded_labels_are_minus_one():
+    eps = [generate_episode(1)]
+    T = len(eps[0]["action"])
+    b = SequenceSampler(eps, seq_len=T + 10, batch_size=64, seed=0, device=torch.device("cpu")).sample()
+    pad = ~b.mask
+    assert pad.any()
+    assert (b.labels["true_intent"][pad] == -1).all()
+    assert (b.labels["msg_intent"][pad] == -1).all()
+    assert (b.labels["outcome"][pad] == 0).all()
+
+
+def test_windows_never_start_on_last_observation():
+    s = SequenceSampler(_eps(), seq_len=16, batch_size=64, seed=0, device=torch.device("cpu"))
+    for _ in range(50):
+        b = s.sample()
+        assert not b.terminated[:, 0].any()
+        assert (b.mask.sum(1) >= 2).all()
