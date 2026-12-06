@@ -30,7 +30,9 @@ def test_observation_size_and_reward_of_a_request():
     assert r1 == pytest.approx(r0 - 0.05)
 
 
-def test_requests_and_bits_are_counted():
+def test_requests_and_bits_are_counted(monkeypatch):
+    # An always-wait planner, so the episode lasts for many decisions.
+    monkeypatch.setattr("agent.driving.plan", lambda *a, **k: (0, 0.0))
     e = make_env(0.01)
     e.reset(seed=1)
     for a in (1, 0, 2, 2):
@@ -85,3 +87,18 @@ def test_policy_save_and_load(tmp_path):
     again = load_policy(tmp_path / "p.pt")
     obs = torch.randn(6)
     assert torch.equal(policy.actor(obs), again.actor(obs))
+
+
+def test_request_env_with_no_requests_matches_run_episode_never():
+    from agent.driving import never, run_episode
+    from env.right_on_red_env import RightOnRedEnv
+    torch.manual_seed(0)
+    model = DreamerModel(WorldModelNet(CFG), "cpu")
+    e = RequestEnv(model, 0.05, n_seqs=8, horizon=6, n_samples=2)
+    e.reset(seed=7)
+    term = trunc = False
+    while not (term or trunc):
+        _, _, term, trunc, info = e.step(0)
+    ref = run_episode(RightOnRedEnv(), model, never, 7, 8, 6, 2, scripted_stop=True)
+    assert info["episode"]["drive_return"] == pytest.approx(ref["return"])
+    assert info["episode"]["decisions"] == ref["decisions"]

@@ -12,12 +12,13 @@ import numpy as np
 import torch
 
 import env  # noqa: F401  (registers right-on-red-v0)
-from agent.driving import ask_at_random, ask_both_regions, never, run_episode
+from agent.driving import HORIZON, N_SAMPLES, N_SEQS, ask_at_random, ask_both_regions, never, run_episode
 from agent.world_model.dreamer import load
 from env.gap_driver import GapDriver
 from experiments.gate1 import run_episode as run_gap_episode
 
-FIELDS = ["return", "crashed", "arrived", "time", "violation", "requests", "bits", "decisions", "plan_time"]
+FIELDS = ["return", "crashed", "arrived", "time", "violation", "requests", "bits", "decisions", "plan_time",
+          "commit_step"]
 
 
 def run_gap_driver(e, mode, seed):
@@ -25,7 +26,7 @@ def run_gap_driver(e, mode, seed):
     total, info = run_gap_episode(e, driver, seed)
     return {"return": total, "crashed": float(info["crashed"]), "arrived": float(info["arrived"]),
             "time": info["time"], "violation": float(info["stop_violation"]),
-            "requests": len(info["requests"]), "bits": info["bits"], "decisions": 0, "plan_time": 0.0}
+            "requests": len(info["requests"]), "bits": info["bits"], "decisions": 0, "plan_time": 0.0, "commit_step": -1}
 
 
 def se(x):
@@ -37,9 +38,9 @@ def main(argv=None):
     ap.add_argument("--model", required=True)
     ap.add_argument("--episodes", type=int, default=100)
     ap.add_argument("--seed", type=int, default=20000)
-    ap.add_argument("--n_seqs", type=int, default=32)
-    ap.add_argument("--horizon", type=int, default=30)
-    ap.add_argument("--n_samples", type=int, default=8)
+    ap.add_argument("--n_seqs", type=int, default=N_SEQS)
+    ap.add_argument("--horizon", type=int, default=HORIZON)
+    ap.add_argument("--n_samples", type=int, default=N_SAMPLES)
     ap.add_argument("--planner_stop", action="store_true",
                     help="let the planner do the approach too (default: the gap driver's approach "
                          "and stop is used until the stop rule is met)")

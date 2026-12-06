@@ -16,7 +16,7 @@ import multiprocessing as mp
 import numpy as np
 import torch
 
-from agent.driving import ask_both_regions, run_episode
+from agent.driving import HORIZON, N_SAMPLES, N_SEQS, ask_both_regions, run_episode
 from agent.request.ppo import load_policy
 from agent.request.request_env import RequestEnv
 from agent.world_model.dreamer import load
@@ -60,7 +60,7 @@ def full_comm_episodes(e, model, seeds, args):
     out = []
     for s in seeds:
         r = run_episode(e.sim, model, ask_both_regions, s, args.n_seqs, args.horizon, args.n_samples,
-                        args.scripted_stop)
+                        not args.planner_stop)
         out.append({"drive_return": r["return"], "requests": r["requests"], "bits": r["bits"],
                     "success": r["arrived"], "collision": r["crashed"], "time": r["time"]})
     return out
@@ -88,7 +88,7 @@ def run_job(job):
     args, kind, c, ps = job
     model, policies = load_all(args)
     seeds = [args.seed + i for i in range(args.episodes)]
-    e = RequestEnv(model, c, args.n_seqs, args.horizon, args.n_samples, args.scripted_stop)
+    e = RequestEnv(model, c, args.n_seqs, args.horizon, args.n_samples, not args.planner_stop)
     if kind == "none":
         return baseline_rows("none", run_request_env(e, lambda o: 0, seeds), args.c_grid)
     if kind == "full":
@@ -109,10 +109,11 @@ def main(argv=None):
     ap.add_argument("--episodes", type=int, default=100)
     ap.add_argument("--seed", type=int, default=20000)
     ap.add_argument("--c_grid", type=float, nargs="+", default=C_GRID)
-    ap.add_argument("--n_seqs", type=int, default=64)
-    ap.add_argument("--horizon", type=int, default=30)
-    ap.add_argument("--n_samples", type=int, default=8)
-    ap.add_argument("--scripted_stop", action="store_true")
+    ap.add_argument("--n_seqs", type=int, default=N_SEQS)
+    ap.add_argument("--horizon", type=int, default=HORIZON)
+    ap.add_argument("--n_samples", type=int, default=N_SAMPLES)
+    ap.add_argument("--planner_stop", action="store_true",
+                    help="let the planner do the approach too (default: scripted approach and stop)")
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--csv", required=True)
