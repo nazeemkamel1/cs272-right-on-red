@@ -27,3 +27,11 @@ The world model can be developed before the real environment is ready. This writ
 ```
 .venv/bin/python -m experiments.make_toy_data --out data/toy/v1
 ```
+
+## World model checks
+
+After training, this scores a checkpoint on the held-out toy episodes and saves plots next to the numbers:
+
+```
+.venv/bin/python -m experiments.check_world_model --model models/toy_rssm.pt --data data/toy/v1/val --out models/toy_checks
+```

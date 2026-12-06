@@ -82,7 +82,7 @@ class DreamerModel:
 
     @torch.no_grad()
     def imagine_trajectory(self, state: State, actions: Tensor, n_samples: int) -> dict[str, Tensor]:
-        """Roll the prior forward from the current posterior, one sampled future per sample.
+        """Roll the prior forward from the current posterior, K sampled futures per sequence.
 
         actions is int64 [B, N, H]. Entry h of the outputs is the step after action h.
         Returns obs [B, N, K, H, CORE_DIM], reward [B, N, K, H], term_prob [B, N, K, H].
@@ -91,7 +91,10 @@ class DreamerModel:
         B, N, H = actions.shape
         K = n_samples
         d = state.d[:, None, None].expand(B, N, K, -1).reshape(B * N * K, -1)
-        s = state.s[:, None, None].expand(B, N, K, *state.s.shape[1:]).reshape(B * N * K, *state.s.shape[1:])
+        # Each future starts from its own sample of the posterior, so the futures cover what
+        # the model still does not know (for example a hidden car's intent).
+        logits = state.post_logits[:, None, None].expand(B, N, K, *state.s.shape[1:])
+        s = self.rssm.sample(logits.reshape(B * N * K, *state.s.shape[1:]))
         a = actions[:, :, None].expand(B, N, K, H).reshape(B * N * K, H)
         outs = {"obs": [], "reward": [], "term_prob": []}
         for h in range(H):
