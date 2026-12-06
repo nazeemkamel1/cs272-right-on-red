@@ -1,0 +1,129 @@
+# Results log
+
+Numbers from each experiment, in the order we ran them. Raw files are in `results/` and `models/`. Returns are mean per episode, with standard error where we have it.
+
+## 1. Oracle check with the hand-coded driver
+
+The gap driver stops at the line and goes when no relevant car is within 4 s of the conflict point. "None" sees only visible cars, "intent" asks both regions each step while waiting, "oracle" knows every car's position and intent.
+
+First scenario (traffic from both arms, even intent mix), 200 episodes:
+
+| Mode | Return | Collision | Success |
+|---|---|---|---|
+| none | 0.05 | 9.0% | 91.0% |
+| intent | -0.08 | 9.5% | 90.0% |
+| oracle | 0.29 | 4.5% | 95.5% |
+
+No clear gap. East cars turning left crashed into west cars and left wrecks that even the oracle hit.
+
+After changing to west-arm traffic only and 60% straight, cars at about 8 m/s, 300 episodes:
+
+| Mode | Return | Collision | Success | Timeout |
+|---|---|---|---|---|
+| none | -0.14 | 11.0% | 86.7% | 2.3% |
+| intent | 0.17 | 0% | 81.7% | 18.3% |
+| oracle | 0.32 | 0% | 89.7% | 10.3% |
+
+Final scenario (cars at 10 m/s, the lane limit), 300 episodes, seeds 40000+:
+
+| Mode | Return | Collision | Success | Time (s) | Requests |
+|---|---|---|---|---|---|
+| none | -1.11 ± 0.15 | 27.3% | 70.3% | 9.3 | 0 |
+| intent | 0.25 ± 0.03 | 0% | 86.7% | 11.3 | 48.3 |
+| oracle | 0.31 ± 0.03 | 0% | 89.3% | 10.7 | 0 |
+
+The trips that neither crash nor succeed are timeouts: the driver waits for a gap that does not come within 20 s.
+
+## 2. Scenario tuning (hand-coded driver, 300 episodes per setting, seeds 40000+)
+
+Collision rate of the "none" driver. Intent and oracle stayed at 0% unless noted.
+
+| Setting | None collisions | Note |
+|---|---|---|
+| Base (8 m/s) | 11.0% | |
+| Spawn probability 0.8 or 1.0 | 11.0% | No effect, a 15 m spacing rule caps density |
+| Sensor range 30 or 20 m | 11.0% | No effect, the building already limits sight |
+| Sensor range 15 m | 21.3% | Intent driver times out 19.3% |
+| Building closer to the road | 13 to 16% | Cars clip the building in 38 to 52% of episodes |
+| Cars at 9 m/s | 20.7% | |
+| Cars at 10 m/s | 27.3% | Chosen |
+| Cars at 12 m/s, limit raised | 30.3% | Oracle starts to collide (0.7%) |
+| Cars at 14 m/s, limit raised | 41.0% | Oracle 1.3%, intent 1.3% |
+
+The building cannot move closer: left-turning cars pass within about 0.2 m of its corner. Sight distance with the ego stopped is about 24 m from the conflict point.
+
+Raw: `results/tuning/`.
+
+## 3. World model
+
+Validation numbers at 50,000 steps. Reward baseline is the error of always predicting the mean reward.
+
+| Data | Free nats | Obs loss | Reward loss | Reward baseline | Msg accuracy | Accuracy on known intents |
+|---|---|---|---|---|---|---|
+| v1 (3,000 episodes, 8 m/s) | 1.0 | 0.062 | 0.020 | 0.035 | 0.82 | 0.86 |
+| v2 (6,000 episodes, six request patterns) | 1.0 | 0.057 | 0.013 | 0.027 | 0.93 | 0.96 |
+| v2 | 0.3 | 0.054 | 0.013 | 0.027 | 0.93 | 0.96 |
+
+On v1 the model could separate recorded crashes from safe turns when scoring the recorded actions (AUC 0.94 with replies, 0.91 without).
+
+Things we learned on a small practice problem before the real environment existed:
+- The model ignored replies until about 10,000 training steps. Weighting the message loss 5x made it learn this sooner.
+- Trained only on episodes where every car was announced by a reply, the model never imagined a car it had not been told about. Mixing in episodes with few or no requests fixed it.
+
+## 4. Planner on the real environment
+
+100 episodes, seeds 20000+, old scenario (8 m/s). "Full" asks both regions every step while waiting.
+
+Before the commit rule (planner could change its mind after starting):
+
+| Model | Communication | Return | Collision | Success |
+|---|---|---|---|---|
+| v1, free nats 1.0 | none | -1.68 | 34% | 61% |
+| v1, free nats 1.0 | full | -2.25 | 44% | 55% |
+| v1, free nats 0.3 | none | -0.70 | 16% | 74% |
+| v1, free nats 0.3 | full | -1.99 | 37% | 50% |
+
+In all 50 episodes we looked at, the planner chose to go and then went back to waiting, about 7 times per episode, and was hit while stopped in the intersection.
+
+After the commit rule (once it goes, it keeps going):
+
+| Model | Communication | Return | Collision | Success | Requests |
+|---|---|---|---|---|---|
+| v1, free nats 1.0 | none | -0.26 | 14% | 86% | 0 |
+| v1, free nats 1.0 | full | -0.04 | 10% | 91% | 11.2 |
+| v1, free nats 1.0 | random | -0.17 | 12% | 87% | 3.8 |
+| v2, free nats 0.3 | none | 0.15 | 7% | 94% | 0 |
+| v2, free nats 0.3 | full | 0.27 | 5% | 96% | 9.9 |
+| v2, free nats 0.3 | random | 0.10 | 8% | 94% | 3.1 |
+
+Larger paired run, v2 model with free nats 0.3, 600 episodes on the same seeds:
+
+| | Return | Collision | Success |
+|---|---|---|---|
+| none | -0.03 ± 0.07 | 10.0% | 90.7% |
+| full | 0.14 ± 0.06 | 6.8% | 93.5% |
+| full minus none | +0.17 ± 0.07 | -3.2 ± 1.1 points | +2.8 points |
+
+What the crashes were (600 episodes):
+
+| Car that hit the ego, at the moment the planner committed | none | full |
+|---|---|---|
+| Hidden, lead car of the near region, about 26 m out | 40 | 20 |
+| Hidden behind another near car | 4 | 1 |
+| Visible, slow, about 9.5 m out | 16 | 20 |
+
+Why the planner went after a "straight" reply: with a 30-step horizon, a plan that waits for the car to pass cannot reach the arrival reward, so going now was compared with never arriving. A longer horizon is the fix we are testing.
+
+Rule drivers on the true simulator, for reference (600 episodes): oracle gap rule 0.375 with no crashes; knowing only the lead car's distance 0.360 with no crashes; visible cars only -0.176 with 11.8% crashes.
+
+Raw: `results/old_runs/`, scripts in `results/planner_diagnosis/`.
+
+## 5. New scenario (10 m/s)
+
+Data v3: 6,000 training episodes, 4,033 arrived, 1,236 crashed, 731 timed out.
+
+World model and planner comparison: running.
+
+## 6. Request policy and cost sweep
+
+Not run yet on the final model. A first trial on an older model settled at 0.5 to 1.7 requests per episode.
