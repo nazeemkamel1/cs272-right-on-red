@@ -8,3 +8,4 @@ data/**/*.npz
 data/*.npz
 models/**/*.pt
 models/*.pt
+models/*.csv
