@@ -10,7 +10,7 @@ from torch import Tensor, nn
 from agent.world_model.data import Batch
 from agent.world_model.losses import balanced_kl, symexp, symlog
 from agent.world_model.rssm import RSSM, RSSMConfig, mlp
-from env.intent import N_INTENT_CLASSES
+from env.intent import EMPTY_CLASS, N_INTENT_CLASSES
 from env.observation import CORE_DIM, N_REGIONS
 
 
@@ -70,7 +70,20 @@ class WorldModelNet(nn.Module):
         # Summing and dividing by the count keeps the loss at 0 when nothing is supervised.
         msg = F.cross_entropy(logits.reshape(-1, N_INTENT_CLASSES), target.reshape(-1),
                               ignore_index=-1, reduction="sum") / n_msg.clamp(min=1)
-        correct = ((logits.argmax(-1) == target) & (target >= 0)).sum()
+        hit = (logits.argmax(-1) == target) & (target >= 0)
+        correct = hit.sum()
+
+        # Split the message accuracy by what the reply is about. A car with an earlier CONTENT
+        # reply in the window is "known". With one car in the data, any earlier reply counts.
+        # Always guessing EMPTY would score well on the empty replies only.
+        is_content = (target >= 0) & (target != EMPTY_CLASS)
+        had_reply = is_content.any(-1)
+        earlier = (had_reply.long().cumsum(1) - had_reply.long()) > 0
+        cases = {
+            "known": is_content & earlier[..., None],
+            "first": is_content & ~earlier[..., None],
+            "empty": target == EMPTY_CLASS,
+        }
 
         kl_loss, kl_value = balanced_kl(
             self.rssm.probs(roll.post_logits), self.rssm.probs(roll.prior_logits),
@@ -84,4 +97,8 @@ class WorldModelNet(nn.Module):
             "kl": ((kl_value * valid).sum() / n_valid).item(),
             "msg_acc": (correct / n_msg.clamp(min=1)).item(), "n_msg": float(n_msg.item()),
         }
+        for name, case in cases.items():
+            n = case.sum()
+            metrics[f"msg_acc_{name}"] = ((hit & case).sum() / n.clamp(min=1)).item()
+            metrics[f"n_{name}"] = float(n.item())
         return total, metrics

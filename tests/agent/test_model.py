@@ -13,7 +13,8 @@ from agent.world_model.interface import encode_message
 from env.intent import N_INTENT_CLASSES
 
 CFG = ModelConfig(rssm=RSSMConfig(deter=32, n_cat=4, n_class=4, hidden=32), head_hidden=32)
-KEYS = {"loss", "obs", "reward", "term", "msg", "kl", "msg_acc", "n_msg"}
+KEYS = {"loss", "obs", "reward", "term", "msg", "kl", "msg_acc", "n_msg",
+        "msg_acc_known", "n_known", "msg_acc_first", "n_first", "msg_acc_empty", "n_empty"}
 
 
 def episodes(n=30):
@@ -107,6 +108,18 @@ def test_message_head_reads_the_state_before_the_reply():
     assert torch.allclose(logits_at_t(batch), logits_at_t(other))
 
 
+def test_message_accuracy_is_split_by_case():
+    model, batch = make_model(), make_batch()
+    target = torch.full_like(batch.labels["msg_intent"], -1)
+    target[:, 2, 0] = 1            # first CONTENT reply
+    target[:, 3, 0] = 3            # EMPTY reply
+    target[:, 5, 1] = 0            # CONTENT reply after an earlier one
+    labels = dict(batch.labels, msg_intent=target)
+    _, m = run_loss(model, dataclasses.replace(batch, labels=labels, mask=torch.ones_like(batch.mask)))
+    assert (m["n_first"], m["n_empty"], m["n_known"]) == (8, 8, 8)
+    assert m["n_msg"] == 24
+
+
 def test_message_logits_shape_and_predict_keys():
     model, batch = make_model(), make_batch()
     roll = model.rssm.observe_sequence(batch)
@@ -118,7 +131,8 @@ def test_message_logits_shape_and_predict_keys():
 
 
 def test_training_lowers_the_loss():
-    # Seen: loss falls to about 0.55 of its start, msg_acc about 0.6 (always-empty gets 0.57).
+    # Seen: loss falls to about 0.55 of its start. Accuracy on content replies stays at 0
+    # this early (the model only learns to say EMPTY), so only the loss is checked here.
     model = make_model()
     sampler = SequenceSampler(episodes(30), seq_len=16, batch_size=16, seed=0, device="cpu")
     opt = torch.optim.Adam(model.parameters(), lr=1e-3)
@@ -132,7 +146,5 @@ def test_training_lowers_the_loss():
         history.append(m)
     first = sum(m["loss"] for m in history[:10]) / 10
     last = sum(m["loss"] for m in history[-10:]) / 10
-    acc = sum(m["msg_acc"] for m in history[-10:]) / 10
-    print(f"loss {first:.3f} -> {last:.3f}, msg_acc {acc:.3f}")
+    print(f"loss {first:.3f} -> {last:.3f}")
     assert last < 0.65 * first
-    assert acc > 0.5

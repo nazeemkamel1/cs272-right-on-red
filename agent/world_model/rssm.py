@@ -56,8 +56,15 @@ class RSSM(nn.Module):
         self.prior_net = mlp([cfg.deter, h, z])
         self.post_net = mlp([cfg.deter + h + h, h, z])
 
-    def step_deter(self, d_prev: Tensor, s_prev: Tensor, action_prev: Tensor) -> Tensor:
+    def step_deter(self, d_prev: Tensor, s_prev: Tensor, action_prev: Tensor,
+                   first: Tensor | None = None) -> Tensor:
+        """One GRU step. Where `first` is True the previous d, s and action are zeroed,
+        which marks an episode start."""
         a = F.one_hot(action_prev, N_ACTIONS).float()
+        if first is not None:
+            keep = (~first).float()
+            d_prev, s_prev = d_prev * keep[:, None], s_prev * keep[:, None, None]
+            a = a * keep[:, None]
         x = self.gru_in(torch.cat([s_prev.flatten(-2), a], -1))
         return self.gru(x, d_prev)
 
@@ -90,12 +97,7 @@ class RSSM(nn.Module):
         empty = no_message(B, dev)
         out = {k: [] for k in ("d", "s", "s_nomsg", "prior", "post")}
         for t in range(L):
-            keep = (~batch.is_first[:, t]).float()
-            d_in, s_in = d * keep[:, None], s * keep[:, None, None]
-            # A zero previous state with a zero action one-hot marks an episode start.
-            a_oh = F.one_hot(batch.prev_action[:, t], N_ACTIONS).float() * keep[:, None]
-            x = self.gru_in(torch.cat([s_in.flatten(-2), a_oh], -1))
-            d = self.gru(x, d_in)
+            d = self.step_deter(d, s, batch.prev_action[:, t], batch.is_first[:, t])
             post = self.post_logits(d, batch.obs[:, t], batch.msg[:, t])
             post_nomsg = self.post_logits(d, batch.obs[:, t], empty)
             s = self.sample(post)

@@ -17,13 +17,17 @@ from agent.world_model.losses import symlog
 from agent.world_model.model import ModelConfig, WorldModelNet
 
 N_EVAL_BATCHES = 20
-METRICS = ["loss", "obs", "reward", "term", "msg", "kl", "msg_acc", "n_msg", "reward_baseline"]
+METRICS = ["loss", "obs", "reward", "term", "msg", "kl", "msg_acc", "n_msg",
+           "msg_acc_known", "n_known", "msg_acc_first", "n_first", "msg_acc_empty", "n_empty",
+           "reward_baseline"]
+CASES = ["known", "first", "empty"]
 
 
 def evaluate(model, val_eps, args, device, mean_reward):
     """Average the metrics over fixed validation windows."""
     sampler = SequenceSampler(val_eps, args.seq_len, args.batch, seed=12345, device=device)
     sums = dict.fromkeys(METRICS, 0.0)
+    hits = dict.fromkeys(CASES, 0.0)
     model.eval()
     with torch.no_grad():
         for _ in range(N_EVAL_BATCHES):
@@ -34,7 +38,12 @@ def evaluate(model, val_eps, args, device, mean_reward):
             m["reward_baseline"] = ((err * keep).sum() / keep.sum().clamp(min=1)).item()
             for k in sums:
                 sums[k] += m[k] / N_EVAL_BATCHES
+            # Accuracy per case is weighted by how many replies each batch had.
+            for c in CASES:
+                hits[c] += m[f"msg_acc_{c}"] * m[f"n_{c}"]
     model.train()
+    for c in CASES:
+        sums[f"msg_acc_{c}"] = hits[c] / max(sums[f"n_{c}"] * N_EVAL_BATCHES, 1)
     return sums
 
 

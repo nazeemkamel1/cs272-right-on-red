@@ -118,7 +118,7 @@ An all-NOT_ASKED message means "no message". The planner replans after every rep
 
 The model does not label an end as crash or success. The reward head predicts the env reward on every step, including the last one, so a crash is about -5 and an arrival about +1. In `imagine`, the reward at the step that ends the episode is counted and nothing after it. So the sign of the final predicted reward tells a crash from an arrival. The data has an `outcome` array so we can check this. If the sign is wrong, add a small arrival-vs-crash head.
 
-The true-intent auxiliary head is off by default (`aux_intent_weight = 0.0`). True intents are used for evaluation only.
+The auxiliary true-intent head from the original plan is not built. True intents are used for evaluation only, never as a model input or a training loss.
 
 ## 8. Episode file format
 
@@ -143,7 +143,7 @@ One file per episode, `ep_{seed:06d}.npz`. An episode has `T` steps and `T+1` ob
 | `ego_xy` | float32 | `[T+1, 2]` | ego position, for diagnostics |
 | `meta` | str (0-d) | | JSON with seed, config, behavior policy, reveal probability and outcome |
 
-Loader rule: `true_intent`, `true_intent_slots` and `lead_id` are only read by evaluation code. Loss code may only read them when `aux_intent_weight > 0`. The model's input tensors are built from `obs`, the `msg_*` arrays and `action` only.
+Loader rule: `true_intent`, `true_intent_slots` and `lead_id` are only read by evaluation code. Loss code does not read them. The model's input tensors are built from `obs`, the `msg_*` arrays and `action` only.
 
 ## 9. Relation to the original plan
 
@@ -151,7 +151,8 @@ This note deliberately differs from `docs/project-plan.md` in these places:
 
 - Crash reward is -5 (plan: -1).
 - A rolling stop below 2.0 m/s is allowed (plan: full stop).
-- The true-intent auxiliary head is off by default (plan: on, and raised if messages are ignored). We turn it on only if the instructor allows privileged labels.
+- The true-intent auxiliary head is not built (plan: on, and raised if messages are ignored). We would only add it if the instructor allows privileged labels.
+- The whole message block for a step (both regions, intent and view fields) goes through one linear layer. The plan sends view replies through the observation MLP. The toy data has no view replies, so that path is untested until real data arrives.
 - Success is 15 m into the exit road, where the library default is 25 m.
 - Background cars do not yield.
 

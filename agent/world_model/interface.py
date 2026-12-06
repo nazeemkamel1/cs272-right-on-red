@@ -53,7 +53,8 @@ class WorldModel(Protocol):
         """float32 [B, N_REGIONS, N_INTENT_CLASSES]: p(reply) over {RIGHT, STRAIGHT, LEFT, EMPTY}.
 
         Predicted from the state before this step's message is folded in. Its target is the reply
-        received at this step."""
+        received at this step. Each region's prediction is made before any reply this step, so it
+        is not conditioned on a reply to the other region in the same step."""
 
 
 def _set_not_asked(blk: np.ndarray) -> None:
