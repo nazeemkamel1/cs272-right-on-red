@@ -20,7 +20,7 @@ from env.observation import EGO_STOPPED, split_obs
 from agent.world_model.interface import ACTION_FASTER
 
 # Planner settings used by evaluate, sweep and request training.
-N_SEQS, HORIZON, N_SAMPLES = 32, 30, 16
+N_SEQS, HORIZON, N_SAMPLES = 32, 50, 16
 
 
 def never(env, state, rng):

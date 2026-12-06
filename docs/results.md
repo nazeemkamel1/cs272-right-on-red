@@ -112,7 +112,7 @@ What the crashes were (600 episodes):
 | Hidden behind another near car | 4 | 1 |
 | Visible, slow, about 9.5 m out | 16 | 20 |
 
-Why the planner went after a "straight" reply: with a 30-step horizon, a plan that waits for the car to pass cannot reach the arrival reward, so going now was compared with never arriving. A longer horizon is the fix we are testing.
+Why the planner went after a "straight" reply: with a 30-step horizon, a plan that waits for the car to pass cannot reach the arrival reward, so going now was compared with never arriving. A longer horizon was the fix we tested (section 5).
 
 Rule drivers on the true simulator, for reference (600 episodes): oracle gap rule 0.375 with no crashes; knowing only the lead car's distance 0.360 with no crashes; visible cars only -0.176 with 11.8% crashes.
 
@@ -122,7 +122,48 @@ Raw: `results/old_runs/`, scripts in `results/planner_diagnosis/`.
 
 Data v3: 6,000 training episodes, 4,033 arrived, 1,236 crashed, 731 timed out.
 
-World model and planner comparison: running.
+World model validation at 50,000 steps on v3:
+
+| Free nats | Obs loss | Reward loss | Reward baseline | Msg accuracy | Accuracy on known intents |
+|---|---|---|---|---|---|
+| 1.0 | 0.058 | 0.015 | 0.041 | 0.92 | 0.96 |
+| 0.3 | 0.057 | 0.014 | 0.041 | 0.92 | 0.95 |
+
+Planner comparison, 400 episodes on the same seeds (20000+). "Full" asks both regions every step while waiting, "random" asks at random. Horizon is the planner look-ahead in steps.
+
+| Free nats | Horizon | Communication | Return | Collision | Success | Requests |
+|---|---|---|---|---|---|---|
+| 1.0 | 30 | none | 0.26 ± 0.06 | 5.0% | 95.0% | 0 |
+| 1.0 | 30 | full | 0.39 ± 0.05 | 2.8% | 97.5% | 8.5 |
+| 1.0 | 30 | random | 0.31 ± 0.06 | 4.2% | 95.8% | 2.6 |
+| 1.0 | 50 | none | 0.45 ± 0.04 | 1.8% | 98.5% | 0 |
+| 1.0 | 50 | full | 0.39 ± 0.05 | 2.8% | 97.5% | 9.4 |
+| 1.0 | 50 | random | 0.40 ± 0.05 | 2.5% | 97.5% | 3.2 |
+| 0.3 | 30 | none | 0.09 ± 0.08 | 7.5% | 92.5% | 0 |
+| 0.3 | 30 | full | 0.45 ± 0.04 | 1.8% | 98.2% | 9.2 |
+| 0.3 | 30 | random | 0.35 ± 0.05 | 3.2% | 96.8% | 3.5 |
+| 0.3 | 50 | none | 0.29 ± 0.06 | 4.0% | 96.0% | 0 |
+| 0.3 | 50 | full | 0.50 ± 0.03 | 0.8% | 99.2% | 10.1 |
+| 0.3 | 50 | random | 0.39 ± 0.05 | 2.5% | 97.8% | 3.9 |
+
+Paired difference, full minus none:
+
+| Free nats | Horizon | Return | Collision |
+|---|---|---|---|
+| 1.0 | 30 | +0.13 ± 0.05 | -2.2 ± 0.9 points |
+| 1.0 | 50 | -0.06 ± 0.04 | +1.0 ± 0.7 points |
+| 0.3 | 30 | +0.36 ± 0.08 | -5.8 ± 1.3 points |
+| 0.3 | 50 | +0.21 ± 0.06 | -3.3 ± 1.1 points |
+
+Hand-coded driver on the same 400 seeds: none -1.44 ± 0.14 with 33.2% collisions, oracle 0.33 ± 0.02 with no collisions and 7.5% timeouts.
+
+Notes:
+- Without any communication the planner crashes far less than the hand-coded driver that sees only visible cars (2 to 8% against 33%). The world model has learned that a car may be hidden behind the building and waits accordingly.
+- The longer horizon lowers collisions for both models without communication.
+- With free nats 1.0 and horizon 50, communication did not help. The result depends on the model.
+- We use the free nats 0.3 model (slightly lower validation losses) with horizon 50 for the request policy. It gave the best return with full communication. These seeds were used to choose it, so the final sweep uses different seeds.
+
+Raw: `models/real3_*_eval_*.csv`.
 
 ## 6. Request policy and cost sweep
 
