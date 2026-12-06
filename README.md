@@ -1,6 +1,6 @@
 # Right-on-Red Connected Driving
 
-An ego car waits to turn right on red while a corner building hides the cross traffic. It learns when and what to ask connected cars, and plans with a learned world model. The original project plan is in `docs/project-plan.md`. The current design (observation layout, messages, rewards, data format) is in `docs/design.md`.
+An ego car waits at a red light to turn right while a corner building hides the cross traffic. It learns when to ask connected cars for their intent, and it chooses when to go using a learned world model of the intersection. The design is in `docs/design.md`.
 
 ## Setup
 
@@ -10,38 +10,44 @@ uv pip install --python .venv/bin/python -r requirements.txt -e .
 .venv/bin/python -m pytest -q
 ```
 
-## Layout
+## Running the pipeline
 
-| Part | Owner | Where |
-|---|---|---|
-| Track A: environment and request policy | TBD | `env/`, `agent/request/`, `agent/drivers/`, data collection |
-| Environment (`right-on-red-v0`) | | `env/right_on_red_env.py`, `env/vehicles.py`, `env/occlusion.py`, `env/gap_driver.py` |
-| Track B: world model and planner | TBD | `agent/world_model/`, `agent/planner/` |
-| Experiment scripts | | `experiments/` |
-| Trained models | | `models/` |
-| Raw data | | `data/` |
-
-## Oracle check and real data
-
-The first command compares the gap driver with no information, intent replies and the true intents on the same 200 episodes. The second logs episodes from the noisy driver for the world model:
+Run these in order from the repository root.
 
 ```
+# 1. Check that free information beats no information
 .venv/bin/python -m experiments.gate1 --episodes 200
+
+# 2. Collect episodes (train and val splits)
 .venv/bin/python -m experiments.collect_data --out data/real/v2 --train 3000 --val 300
+
+# 3. Train the world model (writes models/world_model.pt)
+.venv/bin/python -m experiments.train_world_model --data data/real/v2 --out models/world_model
+
+# 4. Evaluate the planner with the world model
+.venv/bin/python -m experiments.evaluate --model models/world_model.pt --episodes 200
+
+# 5. Train the request policy, one run per seed
+for s in 0 1 2; do
+  .venv/bin/python -m experiments.train_request_policy --model models/world_model.pt --seed $s --out models/request_seed$s
+done
+
+# 6. Sweep the request cost, then plot
+.venv/bin/python -m experiments.sweep --model models/world_model.pt \
+  --policies models/request_seed0.pt models/request_seed1.pt models/request_seed2.pt \
+  --csv models/sweep.csv
+.venv/bin/python -m experiments.plot_tradeoff --csv models/sweep.csv --out models/tradeoff.png
 ```
 
-## Toy data
+Every script lists its remaining options with `--help`.
 
-The world model can be developed before the real environment is ready. This writes toy episodes to `data/toy/v2/train` and `data/toy/v2/val`:
+## Where things are
 
-```
-.venv/bin/python -m experiments.make_toy_data --out data/toy/v2
-```
+| What | Where | Contents |
+|---|---|---|
+| Environment code | `env/` | The right-on-red intersection environment, the building and line of sight, intent and message definitions, and the hand-coded gap driver |
+| Agent code | `agent/` | The world model (`world_model/`), the planner (`planner/`), the request policy and its training environment (`request/`), and the driving loop |
+| Trained models | `models/` | World model checkpoints, request policy checkpoints, training logs and the sweep results |
+| Raw data | `data/` | Logged episodes (`.npz`) used to train the world model |
 
-## World model checks
-
-After training, this scores a checkpoint on the held-out toy episodes and saves plots next to the numbers:
-
-```
-.venv/bin/python -m experiments.check_world_model --model models/toy_rssm.pt --data data/toy/v2/val --out models/toy_checks
-```
+Raw data download: TO BE FILLED IN (the data is too large for git).

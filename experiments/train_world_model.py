@@ -1,6 +1,6 @@
 """Train the world model on logged episodes.
 
-Usage: python -m experiments.train_world_model --data data/toy/v1 --out models/toy_rssm
+Usage: python -m experiments.train_world_model --data data/real/v2 --out models/world_model
 """
 import argparse
 import csv
@@ -49,8 +49,8 @@ def evaluate(model, val_eps, args, device, mean_reward):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="data/toy/v1")
-    ap.add_argument("--out", default="models/toy_rssm")
+    ap.add_argument("--data", default="data/real/v2")
+    ap.add_argument("--out", default="models/world_model")
     ap.add_argument("--steps", type=int, default=5000)
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--seq-len", type=int, default=32)
