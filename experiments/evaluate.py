@@ -37,11 +37,12 @@ def main(argv=None):
     ap.add_argument("--model", required=True)
     ap.add_argument("--episodes", type=int, default=100)
     ap.add_argument("--seed", type=int, default=20000)
-    ap.add_argument("--n_seqs", type=int, default=64)
+    ap.add_argument("--n_seqs", type=int, default=32)
     ap.add_argument("--horizon", type=int, default=30)
     ap.add_argument("--n_samples", type=int, default=8)
-    ap.add_argument("--scripted_stop", action="store_true",
-                    help="use the gap driver's approach and stop until the stop rule is met")
+    ap.add_argument("--planner_stop", action="store_true",
+                    help="let the planner do the approach too (default: the gap driver's approach "
+                         "and stop is used until the stop rule is met)")
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--csv", default=None)
     args = ap.parse_args(argv)
@@ -53,7 +54,7 @@ def main(argv=None):
 
     def planner(pick):
         return lambda s: run_episode(e, model, pick, s, args.n_seqs, args.horizon, args.n_samples,
-                                     args.scripted_stop)
+                                     not args.planner_stop)
 
     methods = {
         "planner, no communication": planner(never),
@@ -63,7 +64,7 @@ def main(argv=None):
         "gap driver, oracle": lambda s: run_gap_driver(e, "oracle", s),
     }
     print(f"model {args.model}  episodes {args.episodes}  seeds {args.seed}..  n_seqs {args.n_seqs}  "
-          f"horizon {args.horizon}  n_samples {args.n_samples}  scripted_stop {args.scripted_stop}")
+          f"horizon {args.horizon}  n_samples {args.n_samples}  scripted_stop {not args.planner_stop}")
     print(f"{'method':30s} {'return':>14s} {'collision':>9s} {'success':>8s} {'time (s)':>9s} "
           f"{'violation':>9s} {'req/ep':>7s} {'bits/ep':>8s} {'dec/s':>6s}")
     rows = []
