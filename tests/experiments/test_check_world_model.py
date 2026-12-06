@@ -40,3 +40,22 @@ def test_checks_run_on_an_untrained_model(tmp_path):
     res = json.loads((out / "checks.json").read_text())
     assert res["futures"]["n_states"] > 0
     assert all(math.isfinite(v) for v in numbers(res))
+
+
+def test_reply_block_marks_the_region_the_car_is_in():
+    from agent.world_model.checks import reply_block
+    from agent.world_model.toy_data import ToyConfig
+    from env.intent import Intent
+    from env.messages import Region, Status
+    from env.observation import REGION_MSG_DIM, MSG_INTENT_STATUS
+
+    # A car at 60 m is past the near/far split, so it is in the FAR region.
+    assert 60.0 >= ToyConfig().near_far_split
+    blk = reply_block(Intent.STRAIGHT, Region.FAR)[0]
+
+    def status(r):
+        sl = blk[r * REGION_MSG_DIM:(r + 1) * REGION_MSG_DIM][MSG_INTENT_STATUS]
+        return int(sl.argmax())
+
+    assert status(Region.FAR) == int(Status.CONTENT)
+    assert status(Region.NEAR) == int(Status.NOT_ASKED)

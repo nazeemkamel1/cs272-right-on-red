@@ -59,6 +59,7 @@ def main(argv=None):
     ap.add_argument("--device", default="auto", choices=["auto", "cpu", "mps"])
     ap.add_argument("--eval-every", type=int, default=500)
     ap.add_argument("--free-nats", type=float, default=1.0)
+    ap.add_argument("--msg-scale", type=float, default=1.0)
     args = ap.parse_args(argv)
 
     torch.manual_seed(args.seed)
@@ -68,7 +69,7 @@ def main(argv=None):
     sampler = SequenceSampler(train_eps, args.seq_len, args.batch, seed=args.seed, device=device)
     mean_reward = float(symlog(torch.from_numpy(np.concatenate([e["reward"] for e in train_eps]))).mean())
 
-    cfg = ModelConfig(free_nats=args.free_nats)
+    cfg = ModelConfig(free_nats=args.free_nats, msg_scale=args.msg_scale)
     model = WorldModelNet(cfg).to(device)
     opt = torch.optim.Adam(model.parameters(), lr=args.lr)
 

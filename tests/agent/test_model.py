@@ -148,3 +148,15 @@ def test_training_lowers_the_loss():
     last = sum(m["loss"] for m in history[-10:]) / 10
     print(f"loss {first:.3f} -> {last:.3f}")
     assert last < 0.65 * first
+
+
+def test_msg_scale_changes_total_but_not_msg_metric():
+    batch = make_batch()
+    base = make_model()
+    scaled = make_model()
+    scaled.cfg = dataclasses.replace(CFG, msg_scale=5.0)
+    t1, m1 = run_loss(base, batch)
+    t2, m2 = run_loss(scaled, batch)
+    assert m1["msg"] > 0
+    assert m1["msg"] == m2["msg"]
+    assert t1.item() != t2.item()

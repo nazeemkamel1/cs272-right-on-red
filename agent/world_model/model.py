@@ -20,6 +20,7 @@ class ModelConfig:
     head_hidden: int = 256
     free_nats: float = 1.0
     kl_scale: float = 1.0
+    msg_scale: float = 1.0
 
 
 class WorldModelNet(nn.Module):
@@ -90,7 +91,7 @@ class WorldModelNet(nn.Module):
             self.cfg.free_nats)
         kl = (kl_loss * valid).sum() / n_valid
 
-        total = obs + reward + term + msg + self.cfg.kl_scale * kl
+        total = obs + reward + term + self.cfg.msg_scale * msg + self.cfg.kl_scale * kl
         metrics = {
             "loss": total.item(), "obs": obs.item(), "reward": reward.item(),
             "term": term.item(), "msg": msg.item(),

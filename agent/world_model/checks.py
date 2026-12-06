@@ -35,9 +35,10 @@ N_FUTURES = 200
 
 # ---- helpers on one episode ----
 
-def reply_block(intent: Intent) -> np.ndarray:
+def reply_block(intent: Intent, region: int) -> np.ndarray:
+    """Message block with an intent reply in the given region (0 near, 1 far)."""
     reply = Reply(Status.CONTENT, intent=intent)
-    return encode_message({(Region.NEAR, RequestKind.INTENT): reply})[None]
+    return encode_message({(Region(region), RequestKind.INTENT): reply})[None]
 
 
 def car_region(ep, t):
@@ -160,7 +161,7 @@ def future_test(model, val_eps, max_eps=100, n_futures=N_FUTURES, horizon=HORIZO
         true_straight += int(ep["true_intent"][t][car_region(ep, t)] == Intent.STRAIGHT)
         state = run_history(model, ep, t)
         for name, intent in conditions.items():
-            st = state if intent is None else model.update_message(state, reply_block(intent))
+            st = state if intent is None else model.update_message(state, reply_block(intent, car_region(ep, t)))
             obs = model.imagine_trajectory(st, idle, n_futures)["obs"][0, 0].cpu()  # [K, H, C]
             present = obs[..., PRESENT] > 0.5
             straight = (present & (obs[..., SLOT_DIST] * 100 < STRAIGHT_DIST)).any(-1)
@@ -187,10 +188,12 @@ def message_check(model, val_eps, max_eps=250):
 
     empty: the region has no car. first: a hidden car, nothing has been revealed yet.
     known: a hidden car whose intent was revealed earlier in the episode (reply at its first
-    hidden step, folded in with update_message).
+    hidden step, folded in with update_message). "known 1-5 steps" and "known >5 steps" split
+    the same cases by the steps since the reply.
     Accuracy is the argmax over all four classes (acc4) and over the three intents only (acc3).
     """
-    cases = {c: {"n": 0, "acc4": 0, "acc3": 0, "p_true": 0.0} for c in ("empty", "first", "known")}
+    names = ("empty", "first", "known", "known 1-5 steps", "known >5 steps")
+    cases = {c: {"n": 0, "acc4": 0, "acc3": 0, "p_true": 0.0} for c in names}
 
     def score(case, probs, label):
         c = cases[case]
@@ -218,7 +221,7 @@ def message_check(model, val_eps, max_eps=250):
         if hidden:
             t0 = min(hidden)
             r0 = car_region(ep, t0)
-            reply = reply_block(Intent(int(ep["true_intent"][t0, r0])))
+            reply = reply_block(Intent(int(ep["true_intent"][t0, r0])), r0)
             state = model.initial_state(1)
             for t in range(len(core)):
                 if t > 0:
@@ -228,7 +231,10 @@ def message_check(model, val_eps, max_eps=250):
                     state = model.update_message(state, reply)
                 elif t > t0 and t in hidden:
                     probs = model.message_probs(state)[0].cpu().numpy()
-                    score("known", probs[car_region(ep, t)], int(ep["true_intent"][t, car_region(ep, t)]))
+                    r = car_region(ep, t)
+                    label = int(ep["true_intent"][t, r])
+                    score("known", probs[r], label)
+                    score("known 1-5 steps" if t - t0 <= 5 else "known >5 steps", probs[r], label)
     out = {}
     for name, c in cases.items():
         n = max(c["n"], 1)
@@ -255,7 +261,7 @@ def belief_plot(model, val_eps, plot_path):
         core, _ = split_obs(ep["obs"])
         t0 = hidden_steps(ep)[0]
         r0 = car_region(ep, t0)
-        reply = reply_block(Intent(int(ep["true_intent"][t0, r0])))
+        reply = reply_block(Intent(int(ep["true_intent"][t0, r0])), r0)
         for label, replies in (("no reply", {}), ("reply at first hidden step", {t0: reply})):
             state = model.initial_state(1)
             ts, ps = [], []
