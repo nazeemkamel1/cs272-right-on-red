@@ -15,7 +15,7 @@ We checked these in highway-env 1.12.2. Where it differs from the original plan,
 - Ego actions are `Discrete(3)`: 0 slower, 1 idle, 2 faster (target speeds 0, 4.5, 9).
 - Road A is horizontal (west and east arms). Road B is the ego's road and is red for the whole episode. All background traffic spawns on road A.
 - The only stream that can hit the ego is west-arm cars going straight. East-arm cars and west-arm cars that turn never cross the ego's path. This is why all the region requests are about the west arm.
-- Background cars are set to not yield. With the default IDM they slow down for the ego, which shrinks the gap between knowing and not knowing.
+- The default IDM drivers slow down for the ego, which shrinks the gap between knowing and not knowing. So we use background cars that do not yield.
 - Policy frequency is 5 Hz, simulation frequency 15 Hz, episode length 20 s.
 
 ## 3. Shared types
@@ -26,7 +26,7 @@ We checked these in highway-env 1.12.2. Where it differs from the original plan,
 | `env/messages.py` | `Region` (NEAR, FAR), `RequestKind` (INTENT, VIEW), `Status` (NOT_ASKED=0, EMPTY=1, CONTENT=2), `Reply`, `INTENT_BITS = 2`, `FLOAT_BITS = 32` |
 | `env/observation.py` | the size constants below, `split_obs`, the slice constants |
 
-`EMPTY_CLASS` is the fourth class for region-level labels and predictions ("no car there"). `env/messages.py` only imports `env.intent`. Nobody else should define these sizes again.
+`EMPTY_CLASS` is the fourth class for region-level labels and predictions ("no car there"). Nobody else should define these sizes again.
 
 ## 4. Observation layout
 
@@ -106,10 +106,13 @@ All of this is in `agent/world_model/interface.py`. States are immutable, so eve
 |---|---|
 | `initial_state(batch_size=1)` | fresh state for `batch_size` episodes |
 | `observe(state, obs, msg)` | `obs` is `[B, CORE_DIM]`, `msg` is `[B, MSG_DIM]`. Advances one env step. |
-| `update_message(state, msg)` | folds in another reply in the same step, no time passes |
+| `update_message(state, msg)` | folds in a reply in the same step, no time passes |
 | `record_action(state, action)` | stores the action for the next `observe` |
 | `imagine(state, action_seqs, n_samples)` | `action_seqs` is int64 `[N, H]` with actions in {0,1,2}. Returns float32 `[B, N, K]`, the discounted imagined return (gamma 0.99). |
 | `message_probs(state)` | float32 `[B, N_REGIONS, N_INTENT_CLASSES]`, over {RIGHT, STRAIGHT, LEFT, EMPTY} |
+
+- `update_message(state, msg)` takes the full message block for the current step (all replies received so far this step), not just the newest reply. It replaces the earlier block.
+- `message_probs` predicts what a region would reply from the state before this step's message is folded in. The message head's training target at step t is the reply received at step t, and its input is the state computed without that reply. The observation at step t already contains the reply, so a head that reads the state after the message would just copy it and be useless for deciding whether to ask.
 
 An all-NOT_ASKED message means "no message". The planner replans after every reply, and the VoI code tries hypothetical replies, so `update_message` is needed on top of `observe`.
 
@@ -144,4 +147,12 @@ Loader rule: `true_intent`, `true_intent_slots` and `lead_id` are only read by e
 
 ## 9. Relation to the original plan
 
-Where this note differs from `docs/project-plan.md` (the original plan), this note is current.
+This note deliberately differs from `docs/project-plan.md` in these places:
+
+- Crash reward is -5 (plan: -1).
+- A rolling stop below 2.0 m/s is allowed (plan: full stop).
+- The true-intent auxiliary head is off by default (plan: on, and raised if messages are ignored). We turn it on only if the instructor allows privileged labels.
+- Success is 15 m into the exit road, where the library default is 25 m.
+- Background cars do not yield.
+
+Where they differ, this note is current.
