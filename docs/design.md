@@ -4,11 +4,11 @@
 
 The ego car waits at a red light and wants to turn right. A building on the corner hides the cars coming from the west. The ego can ask connected cars for information, and each request has a cost. We want it to learn when and what to ask.
 
-Track A owns the environment and the request policy: `env/`, `agent/request/`, `agent/drivers/` and data collection. Track B owns the world model and the planner: `agent/world_model/`, `agent/planner/`. The two tracks meet at the types and the observation layout below, so please do not change those without telling the other person.
+The environment is in `env/`, the request policy in `agent/request/`, and the world model and planner in `agent/world_model/` and `agent/planner/`. They meet at the types and the observation layout below.
 
 ## 2. Scenario facts
 
-We checked these in highway-env 1.12.2. Where it differs from the original plan, we follow the installed version.
+We checked these in highway-env 1.12.2. Where it differs from the original write-up, we follow the installed version.
 
 - Corners are numbered 0 = south, 1 = west, 2 = north, 3 = east. On screen, south is +y.
 - The ego starts on `("o0", "ir0", 0)` and uses `destination: "o3"`. Its route is `("o0","ir0",0)`, `("ir0","il3",None)`, `("il3","o3",None)`. Only speed is controlled. Steering follows the route.
@@ -72,14 +72,14 @@ NOT_ASKED is `[1,0,0]` with a zero payload. EMPTY is `[0,1,0]` with a zero paylo
 
 NEAR and FAR are distance bands on the west arm only, measured along the car's lane to the conflict point. NEAR is closer than 40 m (about the next 4 s of arrivals at 10 m/s). FAR is everything from 40 m to the end of the arm. We ask about a region and not a car ID, because asking for a specific car would show that a hidden car exists.
 
-Regions are used in four places: the target of `env.request(target, kind)`, the two message blocks in the observation, the output of the world model's `message_probs`, and the `true_intent` labels in the data. The request policy's actions are {none, near-intent, near-view, far-intent, far-view}.
+Regions are used in four places: the target of `env.request(target, kind)`, the two message blocks in the observation, the output of the world model's `message_probs`, and the `true_intent` labels in the data. The request policy's actions are {none, ask NEAR, ask FAR}. All requests in the experiments are intent requests.
 
 Rules for replies:
 
 - The lead car in the region (closest to the conflict point) answers. A turning car in front can hide a straight car behind it. We accept this, because one answerer keeps the reply short and does not reveal how many cars are there.
 - An EMPTY reply costs 2 bits, the same as an intent reply. A reply has four possible values (right, straight, left, empty), so it needs 2 bits. A free "empty" would also let the ego probe for hidden cars at no cost.
 - A reply only lasts one step. It shows up in the observation of the step it was asked in and is gone after the next `step()`. Remembering it is the world model's job. Keeping it would mean tracking which car it was about as cars move between regions.
-- A view reply is the lead car's own occlusion-masked list of up to four cars, in the slot format (no intents). It excludes the lead car itself and the ego. It costs `VIEW_DIM` floats, which is 640 bits. An EMPTY answer to a view request also costs 640 bits.
+- A view reply is the lead car's own occlusion-masked list of up to four cars, in the slot format (no intents). It excludes the lead car itself and the ego. It costs `VIEW_DIM` floats, which is 640 bits. An EMPTY answer to a view request also costs 640 bits. The environment still accepts a view request, but nothing in the experiments uses it.
 - No simulation time passes during a request.
 - The west-car intent mix is 0.2 right, 0.6 straight, 0.2 left (`intent_probs`). It was 1/3 each at first. We raised the straight share so that missing information matters more (see `experiments/gate1.py`).
 
@@ -96,7 +96,7 @@ There is no extra penalty for a timeout. Waiting the full 20 s costs 20 x 5 x 0.
 
 Rule of thumb for risk: skipping a gap to wait `s` more seconds costs `0.05 * s`. A crash costs 6.0 compared with success. So going is worth it when the believed crash chance is below about `0.05 * s / 6`. That is about 4% to save 5 s and about 0.8% to save 1 s.
 
-The stop rule allows a rolling stop. The ego must go below 2.0 m/s somewhere in the last 8 m before the line. The original plan asked for a full stop, so the threshold goes back to 0.5 if the instructor wants that.
+The stop rule allows a rolling stop. The ego must go below 2.0 m/s somewhere in the last 8 m before the line. The original write-up asked for a full stop, so the threshold goes back to 0.5 if the instructor wants that.
 
 ## 7. World-model interface
 
@@ -118,7 +118,7 @@ An all-NOT_ASKED message means "no message". The planner replans after every rep
 
 The model does not label an end as crash or success. The reward head predicts the env reward on every step, including the last one, so a crash is about -5 and an arrival about +1. In `imagine`, the reward at the step that ends the episode is counted and nothing after it. So the sign of the final predicted reward tells a crash from an arrival. The data has an `outcome` array so we can check this. If the sign is wrong, add a small arrival-vs-crash head.
 
-The auxiliary true-intent head from the original plan is not built. True intents are used for evaluation only, never as a model input or a training loss.
+The auxiliary true-intent head from the original write-up is not built. True intents are used for evaluation only, never as a model input or a training loss.
 
 ## 8. Episode file format
 
@@ -145,17 +145,26 @@ One file per episode, `ep_{seed:06d}.npz`. An episode has `T` steps and `T+1` ob
 
 Loader rule: `true_intent`, `true_intent_slots` and `lead_id` are only read by evaluation code. Loss code does not read them. The model's input tensors are built from `obs`, the `msg_*` arrays and `action` only.
 
-Note for both tracks: the logged data should include episodes with few or no requests as well as frequent ones. A model trained only on frequently revealed episodes does not imagine cars it has not been told about. The toy data draws the reveal probability once per episode from (0.0, 0.1, 0.4), and the real data collection should vary it the same way. The real collection (`experiments/collect_data.py`) draws one of six request patterns per episode: no requests, one region at 0.1 or 0.4 per step, both regions at 0.4 per step, both regions every step, or the intent-mode driver asking by itself, and half of the episodes with the none driver use the oracle's go decision, so that the data has both well timed and risky turns.
+Note: the logged data should include episodes with few or no requests as well as frequent ones. A model trained only on frequently revealed episodes does not imagine cars it has not been told about. The real collection (`experiments/collect_data.py`) draws one of six request patterns per episode: no requests, one region at 0.1 or 0.4 per step, both regions at 0.4 per step, both regions every step, or the intent-mode driver asking by itself, and half of the episodes with the none driver use the oracle's go decision, so that the data has both well timed and risky turns.
 
-## 9. Relation to the original plan
+## 9. Relation to the original write-up
 
 This note deliberately differs from `docs/project-plan.md` in these places:
 
-- Crash reward is -5 (plan: -1).
-- A rolling stop below 2.0 m/s is allowed (plan: full stop).
-- The true-intent auxiliary head is not built (plan: on, and raised if messages are ignored). We would only add it if the instructor allows privileged labels.
-- The whole message block for a step (both regions, intent and view fields) goes through one linear layer. The plan sends view replies through the observation MLP. The toy data has no view replies, so that path is untested until real data arrives.
+- Crash reward is -5 (original: -1).
+- A rolling stop below 2.0 m/s is allowed (original: full stop).
+- The true-intent auxiliary head is not built (original: on, and raised if messages are ignored). We would only add it if the instructor allows privileged labels.
+- The whole message block for a step (both regions, intent and view fields) goes through one linear layer. The original sends view replies through the observation MLP. View replies are not used in the experiments.
 - Success is 15 m into the exit road, where the library default is 25 m.
 - Background cars do not yield.
 
 Where they differ, this note is current.
+
+## 10. Simplifications
+
+- The approach to the stop line is scripted, and the planner only decides when to go.
+- Once the ego goes, it stays committed to the turn.
+- Candidate action sequences are "wait k steps, then go".
+- Cross traffic comes from the west arm only, 60% of it going straight, and it does not yield.
+- "Full communication" means asking both regions every step while the ego is waiting.
+- The scenario was tuned with the hand-coded driver until free information gave a clear gap, as the assignment asks.

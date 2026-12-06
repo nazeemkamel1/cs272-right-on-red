@@ -1,3 +1,5 @@
+This is the original plan; `design.md` describes what was built.
+
 Right-on-Red Connected Driving: Project Plan
 Nov 18, 2026 · @Naz
 Overview
