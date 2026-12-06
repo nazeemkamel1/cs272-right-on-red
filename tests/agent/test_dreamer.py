@@ -96,7 +96,7 @@ def test_imagine_is_finite_and_follows_the_return_formula():
 
     # Replace the heads with fixed outputs: reward 1 each step, end certain at step 2.
     # Steps 0, 1 and 2 count (the ending step too), nothing after.
-    m.imagine_trajectory = lambda st, a, k: {
+    m.imagine_trajectory = lambda st, a, k, keys=None: {
         "reward": torch.ones(B, 6, k, 7),
         "term_prob": torch.tensor([0, 0, 1.0, 0, 0, 0, 0]).expand(B, 6, k, 7)}
     ret = m.imagine(state, seqs, 3)

@@ -81,11 +81,13 @@ class DreamerModel:
         return self.net.message_logits(state.d, state.s_nomsg).softmax(-1)
 
     @torch.no_grad()
-    def imagine_trajectory(self, state: State, actions: Tensor, n_samples: int) -> dict[str, Tensor]:
+    def imagine_trajectory(self, state: State, actions: Tensor, n_samples: int,
+                           keys=("obs", "reward", "term_prob")) -> dict[str, Tensor]:
         """Roll the prior forward from the current posterior, K sampled futures per sequence.
 
         actions is int64 [B, N, H]. Entry h of the outputs is the step after action h.
-        Returns obs [B, N, K, H, CORE_DIM], reward [B, N, K, H], term_prob [B, N, K, H].
+        Returns obs [B, N, K, H, CORE_DIM], reward [B, N, K, H], term_prob [B, N, K, H]
+        (only the heads named in keys).
         """
         actions = torch.as_tensor(actions, dtype=torch.long, device=self.device)
         B, N, H = actions.shape
@@ -96,12 +98,14 @@ class DreamerModel:
         logits = state.post_logits[:, None, None].expand(B, N, K, *state.s.shape[1:])
         s = self.rssm.sample(logits.reshape(B * N * K, *state.s.shape[1:]))
         a = actions[:, :, None].expand(B, N, K, H).reshape(B * N * K, H)
-        outs = {"obs": [], "reward": [], "term_prob": []}
+        ds, ss = [], []
         for h in range(H):
             d, s = self.rssm.imagine_step(d, s, a[:, h])
-            for k, v in self.net.predict(d, s).items():
-                outs[k].append(v)
-        return {k: torch.stack(v, 1).reshape(B, N, K, H, *v[0].shape[1:]) for k, v in outs.items()}
+            ds.append(d)
+            ss.append(s)
+        # The heads run once on all steps together.
+        out = self.net.predict(torch.stack(ds, 1), torch.stack(ss, 1), keys)
+        return {k: v.reshape(B, N, K, H, *v.shape[2:]) for k, v in out.items()}
 
     @torch.no_grad()
     def imagine(self, state: State, action_seqs, n_samples: int) -> Tensor:
@@ -113,7 +117,8 @@ class DreamerModel:
         """
         seqs = torch.as_tensor(action_seqs, dtype=torch.long, device=self.device)
         B = state.d.shape[0]
-        out = self.imagine_trajectory(state, seqs[None].expand(B, -1, -1), n_samples)
+        out = self.imagine_trajectory(state, seqs[None].expand(B, -1, -1), n_samples,
+                                      ("reward", "term_prob"))
         reward, term = out["reward"], out["term_prob"]
         alive = torch.cumprod(1 - term, dim=-1)
         alive = torch.cat([torch.ones_like(alive[..., :1]), alive[..., :-1]], -1)

@@ -81,7 +81,9 @@ class RSSM(nn.Module):
 
     def sample(self, logits: Tensor) -> Tensor:
         p = self.probs(logits)
-        idx = torch.multinomial(p.reshape(-1, self.cfg.n_class), 1).reshape(p.shape[:-1])
+        # Inverse-CDF sampling; much faster on CPU than torch.multinomial for big batches.
+        u = torch.rand(*p.shape[:-1], 1, device=p.device)
+        idx = (p.detach().cumsum(-1) < u).sum(-1).clamp(max=self.cfg.n_class - 1)
         one_hot = F.one_hot(idx, self.cfg.n_class).to(p.dtype)
         return one_hot + (p - p.detach())
 

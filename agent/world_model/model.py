@@ -39,13 +39,14 @@ class WorldModelNet(nn.Module):
         out = self.msg_head(self.rssm.features(d, s_nomsg))
         return out.unflatten(-1, (N_REGIONS, N_INTENT_CLASSES))
 
-    def predict(self, d: Tensor, s: Tensor) -> dict[str, Tensor]:
+    def predict(self, d: Tensor, s: Tensor, keys=("obs", "reward", "term_prob")) -> dict[str, Tensor]:
         feat = self.rssm.features(d, s)
-        return {
-            "obs": symexp(self.obs_head(feat)),
-            "reward": symexp(self.reward_head(feat).squeeze(-1)),
-            "term_prob": torch.sigmoid(self.term_head(feat).squeeze(-1)),
+        heads = {
+            "obs": lambda: symexp(self.obs_head(feat)),
+            "reward": lambda: symexp(self.reward_head(feat).squeeze(-1)),
+            "term_prob": lambda: torch.sigmoid(self.term_head(feat).squeeze(-1)),
         }
+        return {k: heads[k]() for k in keys}
 
     def loss(self, batch: Batch) -> tuple[Tensor, dict[str, float]]:
         roll = self.rssm.observe_sequence(batch)
