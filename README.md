@@ -27,7 +27,7 @@ The first command compares the gap driver with no information, intent replies an
 
 ```
 .venv/bin/python -m experiments.gate1 --episodes 200
-.venv/bin/python -m experiments.collect_data --out data/real/v1 --train 3000 --val 300
+.venv/bin/python -m experiments.collect_data --out data/real/v2 --train 3000 --val 300
 ```
 
 ## Toy data

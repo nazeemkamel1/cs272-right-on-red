@@ -1,10 +1,11 @@
 """Log episodes from the noisy gap driver, in the npz format of docs/design.md.
 
-Usage: python -m experiments.collect_data --out data/real/v1 --train 3000 --val 300
+Usage: python -m experiments.collect_data --out data/real/v2 --train 3000 --val 300
 
-The driver runs in mode "none" (it ignores the replies). Replies are logged for the world
-model: before each observation one random region is asked for its intent with a
-per-episode probability drawn from REVEAL_PS. Only intent requests are made.
+Each episode draws one of six request patterns (see PATTERNS). In patterns 0 to 4 the driver
+ignores the replies ("none" mode, or "oracle" mode for its go decision in half of them) and
+the requests are made here. In the last pattern the driver asks both regions itself, in
+"intent" mode. Only intent requests are made.
 """
 import argparse
 import json
@@ -19,16 +20,26 @@ from env.intent import EMPTY_CLASS
 from env.messages import Region, RequestKind, Status
 from env.observation import N_REGIONS, N_SLOTS, VIEW_DIM
 
-REVEAL_PS = (0.0, 0.1, 0.4)
 NOISES = (0.0, 0.05, 0.15)
+PATTERNS = ("none", "one region p=0.1", "one region p=0.4", "both regions p=0.4",
+            "both regions every step", "driver asks")
+# For each pattern: (chance per step of asking, number of regions asked). Pattern 5 is made by the driver.
+PATTERN_REQUESTS = ((0.0, 0), (0.1, 1), (0.4, 1), (0.4, 2), (1.0, 2), (0.0, 0))
+DRIVER_ASKS = 5
 
 
 def collect_episode(e, seed: int) -> dict:
     rng = np.random.default_rng(seed)
-    reveal_p = float(REVEAL_PS[rng.integers(len(REVEAL_PS))])
+    pattern = int(rng.integers(len(PATTERNS)))
+    reveal_p, n_asked = PATTERN_REQUESTS[pattern]
     gap = float(rng.uniform(0.5, 6.0))
     noise = float(NOISES[rng.integers(len(NOISES))])
-    driver = GapDriver("none", gap=gap, noise=noise, seed=seed)
+    # Patterns 0 to 4 use the none driver, half of them with the oracle's go decision.
+    if pattern == DRIVER_ASKS:
+        mode = "intent"
+    else:
+        mode = "oracle" if rng.random() < 0.5 else "none"
+    driver = GapDriver(mode, gap=gap, noise=noise, seed=seed)
 
     obs, _ = e.reset(seed=seed)
     driver.reset()
@@ -36,20 +47,30 @@ def collect_episode(e, seed: int) -> dict:
                             "true_intent_slots", "lead_id", "ego_xy")}
     actions, rewards, terminated, truncated, outcome = [], [], [], [], []
 
-    def snapshot(obs):
-        """Possibly ask one region, then log everything about this observation."""
+    def ask():
+        """Patterns 0 to 4: ask one or both regions with the pattern's chance."""
+        if n_asked and rng.random() < reveal_p:
+            if n_asked == 2:
+                regions = list(Region)
+            else:
+                regions = [Region(int(rng.integers(N_REGIONS)))]
+            for region in regions:
+                e.request(region, RequestKind.INTENT)
+
+    def snapshot(n_before):
+        """Log everything about this observation. The requests made since n_before are the ones
+        whose replies are in it (made by ask() or by the driver)."""
         req = np.zeros((N_REGIONS, 2), bool)
         status = np.zeros((N_REGIONS, 2), np.int8)
         msg_intent = np.full(N_REGIONS, -1, np.int8)
         bits = 0
-        if rng.random() < reveal_p:
-            region = Region(int(rng.integers(N_REGIONS)))
-            reply = e.request(region, RequestKind.INTENT)
+        for region, kind in e.requests[n_before:]:
+            reply = e.replies[(region, kind)]
             req[region, 0] = True
             status[region, 0] = reply.status
             msg_intent[region] = int(reply.intent) if reply.status == Status.CONTENT else EMPTY_CLASS
-            bits = reply.bits
-            obs = e.observe()
+            bits += reply.bits
+        obs = e.observe()
         true_intent = np.full(N_REGIONS, EMPTY_CLASS, np.int8)
         lead_id = np.full(N_REGIONS, -1, np.int32)
         for region in Region:
@@ -62,24 +83,27 @@ def collect_episode(e, seed: int) -> dict:
         for k, v in zip(rows, (obs, req, status, msg_intent, bits, true_intent, slot_intent,
                                lead_id, e.vehicle.position)):
             rows[k].append(v)
-        return obs
 
-    obs = snapshot(obs)
     while True:
-        action = driver.act(e, obs)
+        n_before = len(e.requests)
+        ask()
+        action = driver.act(e, e.observe())
+        snapshot(n_before)
         obs, reward, term, trunc, info = e.step(action)
         actions.append(action)
         rewards.append(reward)
         terminated.append(term)
         truncated.append(trunc)
         outcome.append(2 if info["crashed"] else 1 if info["arrived"] else 0)
-        obs = snapshot(obs)
         if term or trunc:
             break
+    n_before = len(e.requests)
+    ask()
+    snapshot(n_before)
 
     T = len(actions)
-    meta = {"seed": seed, "source": "gap driver", "behavior": {"gap": gap, "noise": noise},
-            "reveal_p": reveal_p, "outcome": outcome[-1],
+    meta = {"seed": seed, "source": "gap driver", "behavior": {"gap": gap, "noise": noise, "mode": mode},
+            "pattern": pattern, "reveal_p": reveal_p, "outcome": outcome[-1],
             "stop_violation": bool(info["stop_violation"])}
     return {
         "obs": np.stack(rows["obs"]).astype(np.float32),
@@ -104,22 +128,25 @@ def collect_episode(e, seed: int) -> dict:
 def write_split(e, out_dir: Path, seeds) -> str:
     out_dir.mkdir(parents=True, exist_ok=True)
     steps, outcomes, violations, reply_steps = 0, [], 0, 0
+    patterns = np.zeros(len(PATTERNS), int)
     for seed in seeds:
         ep = collect_episode(e, seed)
         np.savez_compressed(out_dir / f"ep_{seed:06d}.npz", **ep)
         steps += len(ep["action"])
         outcomes.append(int(ep["outcome"][-1]))
-        violations += json.loads(str(ep["meta"]))["stop_violation"]
+        meta = json.loads(str(ep["meta"]))
+        violations += meta["stop_violation"]
+        patterns[meta["pattern"]] += 1
         reply_steps += int(ep["req_mask"].any(axis=(1, 2)).sum())
     counts = np.bincount(outcomes, minlength=3)
     return (f"{out_dir.name}: episodes={len(outcomes)} steps={steps} arrived={counts[1]} "
             f"crashed={counts[2]} timeout={counts[0]} stop_violations={violations} "
-            f"reply_share={reply_steps / (steps + len(outcomes)):.3f}")
+            f"reply_share={reply_steps / (steps + len(outcomes)):.3f} patterns={patterns.tolist()}")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default="data/real/v1")
+    ap.add_argument("--out", default="data/real/v2")
     ap.add_argument("--train", type=int, default=3000)
     ap.add_argument("--val", type=int, default=300)
     ap.add_argument("--seed0", type=int, default=0)

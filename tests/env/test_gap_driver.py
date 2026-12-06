@@ -97,7 +97,7 @@ def test_collected_episodes_load_like_toy_episodes(make_env, tmp_path):
         if k != "meta":
             assert ep[k].dtype == toy[k].dtype, k
     assert ep["req_mask"][:, :, 1].sum() == 0  # intent requests only
-    assert json.loads(str(ep["meta"]))["reveal_p"] in (0.0, 0.1, 0.4)
+    assert json.loads(str(ep["meta"]))["pattern"] in range(6)
 
     line = write_split(env, tmp_path / "train", range(6))
     assert "episodes=6" in line
