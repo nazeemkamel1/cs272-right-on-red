@@ -15,6 +15,7 @@ uv pip install --python .venv/bin/python -r requirements.txt -e .
 | Part | Owner | Where |
 |---|---|---|
 | Track A: environment and request policy | TBD | `env/`, `agent/request/`, `agent/drivers/`, data collection |
+| Environment (`right-on-red-v0`) | | `env/right_on_red_env.py`, `env/vehicles.py`, `env/occlusion.py` |
 | Track B: world model and planner | TBD | `agent/world_model/`, `agent/planner/` |
 | Experiment scripts | | `experiments/` |
 | Trained models | | `models/` |
