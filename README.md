@@ -22,10 +22,10 @@ uv pip install --python .venv/bin/python -r requirements.txt -e .
 
 ## Toy data
 
-The world model can be developed before the real environment is ready. This writes toy episodes to `data/toy/v1/train` and `data/toy/v1/val`:
+The world model can be developed before the real environment is ready. This writes toy episodes to `data/toy/v2/train` and `data/toy/v2/val`:
 
 ```
-.venv/bin/python -m experiments.make_toy_data --out data/toy/v1
+.venv/bin/python -m experiments.make_toy_data --out data/toy/v2
 ```
 
 ## World model checks
@@ -33,5 +33,5 @@ The world model can be developed before the real environment is ready. This writ
 After training, this scores a checkpoint on the held-out toy episodes and saves plots next to the numbers:
 
 ```
-.venv/bin/python -m experiments.check_world_model --model models/toy_rssm.pt --data data/toy/v1/val --out models/toy_checks
+.venv/bin/python -m experiments.check_world_model --model models/toy_rssm.pt --data data/toy/v2/val --out models/toy_checks
 ```

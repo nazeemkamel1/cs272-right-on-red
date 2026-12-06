@@ -31,7 +31,7 @@ class ToyConfig:
     visible_dist: float = 25.0
     turn_off_dist: float = 11.0
     near_far_split: float = 40.0
-    reveal_p: float = 0.4
+    reveal_ps: tuple = (0.0, 0.1, 0.4)  # one is drawn per episode
     turn_steps: int = 15
     conflict_window: tuple = (0.2, 1.0)
     max_steps: int = 100
@@ -42,11 +42,12 @@ def _region(dist: float, cfg: ToyConfig) -> Region:
     return Region.NEAR if dist < cfg.near_far_split else Region.FAR
 
 
-def rollout(cfg: ToyConfig, rng, car, go_step=None) -> dict:
+def rollout(cfg: ToyConfig, rng, car, go_step=None, reveal_p=0.4) -> dict:
     """Simulate one episode.
 
     car is (dist, speed, Intent) or None for an empty road. go_step fixes the step on
-    which the ego starts turning (otherwise it starts at random).
+    which the ego starts turning (otherwise it starts at random). reveal_p is the chance per
+    step that one region reports on its lead car.
     """
     if car:
         dist, speed, intent = car
@@ -74,7 +75,7 @@ def rollout(cfg: ToyConfig, rng, car, go_step=None) -> dict:
         status = np.zeros((2, 2), np.int8)
         msg_intent = np.full(2, -1, np.int8)
         replies = {}
-        if rng.random() < cfg.reveal_p:
+        if rng.random() < reveal_p:
             r = Region(int(rng.integers(2)))
             has_car = alive and _region(dist, cfg) == r
             if has_car:
@@ -181,9 +182,10 @@ def generate_episode(seed: int, cfg: ToyConfig = ToyConfig()) -> dict:
     intent_index = np.searchsorted(np.cumsum(cfg.intent_probs), u, side="right").clip(0, 2)
     intent = Intent(int(intent_index))
     car = (dist, speed, intent) if has_car else None
-    ep = rollout(cfg, rng, car)
+    reveal_p = float(cfg.reveal_ps[rng.integers(len(cfg.reveal_ps))])
+    ep = rollout(cfg, rng, car, reveal_p=reveal_p)
     meta = {"seed": seed, "source": "toy", "config": asdict(cfg),
-            "outcome": int(ep["outcome"][-1])}
+            "reveal_p": reveal_p, "outcome": int(ep["outcome"][-1])}
     ep["meta"] = np.array(json.dumps(meta))
     return ep
 

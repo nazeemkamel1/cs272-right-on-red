@@ -106,13 +106,13 @@ def test_crash_vs_safe_scenario():
 
 
 def test_replies_last_one_step_and_empty_is_not_not_asked():
-    ep = generate_episode(1, ToyConfig(reveal_p=1.0, p_car=0.0))
+    ep = generate_episode(1, ToyConfig(reveal_ps=(1.0,), p_car=0.0))
     assert (ep["req_mask"][:, :, 0].sum(axis=1) == 1).all()
     st = ep["msg_status"][:, :, 0]
     assert (st.max(axis=1) == 1).all()  # EMPTY, never NOT_ASKED in the asked region
     assert (ep["msg_status"][:, :, 1] == 0).all() and not ep["msg_view"].any()
     assert (ep["bits"] == 2).all()
-    ep = generate_episode(2, ToyConfig(reveal_p=0.4))
+    ep = generate_episode(2, ToyConfig(reveal_ps=(0.4,)))
     _, msg = split_obs(ep["obs"])
     asked = ep["req_mask"].any(axis=(1, 2))
     assert ((msg.reshape(len(msg), 2, REGION_MSG_DIM)[:, :, [1, 2]].sum(axis=(1, 2)) > 0) == asked).all()
@@ -124,3 +124,8 @@ def test_write_dataset(tmp_path):
     assert [p.name for p in paths] == ["ep_000004.npz", "ep_000005.npz"]
     with np.load(paths[0]) as z:
         assert z["obs"].shape[1] == OBS_DIM
+
+
+def test_reveal_rate_varies_by_episode():
+    rates = {json.loads(str(generate_episode(s)["meta"]))["reveal_p"] for s in range(30)}
+    assert rates == {0.0, 0.1, 0.4}

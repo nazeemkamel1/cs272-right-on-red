@@ -145,6 +145,8 @@ One file per episode, `ep_{seed:06d}.npz`. An episode has `T` steps and `T+1` ob
 
 Loader rule: `true_intent`, `true_intent_slots` and `lead_id` are only read by evaluation code. Loss code does not read them. The model's input tensors are built from `obs`, the `msg_*` arrays and `action` only.
 
+Note for both tracks: the logged data should include episodes with few or no requests as well as frequent ones. A model trained only on frequently revealed episodes does not imagine cars it has not been told about. The toy data draws the reveal probability once per episode from (0.0, 0.1, 0.4), and the real data collection should vary it the same way.
+
 ## 9. Relation to the original plan
 
 This note deliberately differs from `docs/project-plan.md` in these places:
