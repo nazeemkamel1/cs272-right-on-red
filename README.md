@@ -15,11 +15,20 @@ uv pip install --python .venv/bin/python -r requirements.txt -e .
 | Part | Owner | Where |
 |---|---|---|
 | Track A: environment and request policy | TBD | `env/`, `agent/request/`, `agent/drivers/`, data collection |
-| Environment (`right-on-red-v0`) | | `env/right_on_red_env.py`, `env/vehicles.py`, `env/occlusion.py` |
+| Environment (`right-on-red-v0`) | | `env/right_on_red_env.py`, `env/vehicles.py`, `env/occlusion.py`, `env/gap_driver.py` |
 | Track B: world model and planner | TBD | `agent/world_model/`, `agent/planner/` |
 | Experiment scripts | | `experiments/` |
 | Trained models | | `models/` |
 | Raw data | | `data/` |
+
+## Oracle check and real data
+
+The first command compares the gap driver with no information, intent replies and the true intents on the same 200 episodes. The second logs episodes from the noisy driver for the world model:
+
+```
+.venv/bin/python -m experiments.gate1 --episodes 200
+.venv/bin/python -m experiments.collect_data --out data/real/v1 --train 3000 --val 300
+```
 
 ## Toy data
 
