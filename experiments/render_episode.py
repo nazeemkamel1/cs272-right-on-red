@@ -6,6 +6,7 @@ Usage: python -m experiments.render_episode --driver none --seed 40000 --out non
 import argparse
 
 import gymnasium
+import numpy as np
 import torch
 from PIL import Image, ImageDraw
 
@@ -41,7 +42,6 @@ def main():
     if args.model:
         from agent.driving import Driver, ask_both_regions, never
         from agent.world_model.dreamer import load
-        import numpy as np
         d, name = Driver(e, load(args.model, "cpu")), f"planner, {args.comm} comm"
         d.reset(args.seed)
         rng, pick = np.random.default_rng(args.seed), ask_both_regions if args.comm == "full" else never
