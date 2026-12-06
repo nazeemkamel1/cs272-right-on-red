@@ -143,27 +143,39 @@ def open_loop(model, val_eps, plot_path, n_obs=10, n_ahead=20, n_samples=8, n_pl
 def future_test(model, val_eps, max_eps=100, n_futures=N_FUTURES, horizon=HORIZON):
     """Imagine futures from a state where a car is hidden, with and without an intent reply.
 
-    The state is the last step at which the episode's car is still hidden. History is observed
-    with no messages. A future has "a car" if the decoded first slot is present at some step,
+    The state is the last step at which the episode's car is still hidden, and only episodes
+    where the car is visible at the next step are used (otherwise the ego finishes its turn
+    first and the car never appears). History is observed with no messages. Imagined steps
+    count only while predicted survival is above 0.5, so a car that "appears" after a
+    predicted episode end is ignored. A future has "a car" if the decoded first slot is present at some step,
     and the car "goes straight" if the slot is present with distance below STRAIGHT_DIST at
     some step (a turning car is gone before that). The same is counted with STRAIGHT_DIST_LOOSE.
     """
     conditions = {"no reply": None, "STRAIGHT reply": Intent.STRAIGHT, "RIGHT reply": Intent.RIGHT}
     tally = {c: {"futures": 0, "car": 0, "straight": 0, "loose": 0} for c in conditions}
-    n_states, true_straight = 0, 0
+    n_states, true_straight, state_steps = 0, 0, []
     idle = torch.full((1, 1, horizon), ACTION_IDLE, dtype=torch.long)
     for ep in val_eps:
         hidden = hidden_steps(ep)
         if not hidden or n_states >= max_eps:
             continue
         t = hidden[-1]
+        core = split_obs(ep["obs"])[0]
+        if t + 1 >= len(core) or core[t + 1, PRESENT] < 0.5:
+            continue
         n_states += 1
+        state_steps.append(t)
         true_straight += int(ep["true_intent"][t][car_region(ep, t)] == Intent.STRAIGHT)
         state = run_history(model, ep, t)
         for name, intent in conditions.items():
             st = state if intent is None else model.update_message(state, reply_block(intent, car_region(ep, t)))
-            obs = model.imagine_trajectory(st, idle, n_futures)["obs"][0, 0].cpu()  # [K, H, C]
-            present = obs[..., PRESENT] > 0.5
+            out = model.imagine_trajectory(st, idle, n_futures)
+            obs = out["obs"][0, 0].cpu()  # [K, H, C]
+            # Survival before each step: product of (1 - term_prob) over earlier steps.
+            term = out["term_prob"][0, 0].cpu()
+            alive = torch.cumprod(1 - term, dim=-1)
+            alive = torch.cat([torch.ones_like(alive[:, :1]), alive[:, :-1]], dim=-1)
+            present = (obs[..., PRESENT] > 0.5) & (alive > 0.5)
             straight = (present & (obs[..., SLOT_DIST] * 100 < STRAIGHT_DIST)).any(-1)
             tally[name]["futures"] += n_futures
             tally[name]["car"] += int(present.any(-1).sum())
@@ -177,7 +189,17 @@ def future_test(model, val_eps, max_eps=100, n_futures=N_FUTURES, horizon=HORIZO
             "straight_share": c["straight"] / c["car"] if c["car"] else None,
             "straight_share_loose": c["loose"] / c["car"] if c["car"] else None,
         }
+    # Data-based target for "no reply": among validation episodes with no car seen up to the
+    # mean state step, the share where a car becomes visible within the horizon.
+    t_mean = int(round(np.mean(state_steps))) if state_steps else 0
+    unseen = appears = 0
+    for ep in val_eps:
+        present = split_obs(ep["obs"])[0][:, PRESENT] > 0.5
+        if len(present) > t_mean and not present[:t_mean + 1].any():
+            unseen += 1
+            appears += int(present[t_mean + 1:t_mean + 1 + horizon].any())
     return {"n_states": n_states, "true_straight_share": true_straight / max(n_states, 1),
+            "no_reply_target": appears / max(unseen, 1), "target_step": t_mean,
             "conditions": rows}
 
 

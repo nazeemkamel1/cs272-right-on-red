@@ -49,6 +49,8 @@ def main(argv=None):
     print(f"\n2. Open loop (10 observed, 20 imagined, {o['n_episodes']} episodes): obs error {fmt(o['obs_err'])}")
     print(f"\n3. 200 futures from a hidden car ({fu['n_states']} states)")
     print(f"   true straight share among these states: {fmt(fu['true_straight_share'])}")
+    print(f"   data-based target for no reply: {fmt(fu['no_reply_target'])} "
+          f"(car seen within the horizon after step {fu['target_step']}, none seen before)")
     print(f"   {'condition':16s} {'P(car appears)':>15s} {'P(straight|car)':>16s} {'(loose rule)':>13s}")
     for name, c in fu["conditions"].items():
         print(f"   {name:16s} {fmt(c['car_share']):>15s} {fmt(c['straight_share']):>16s} "
