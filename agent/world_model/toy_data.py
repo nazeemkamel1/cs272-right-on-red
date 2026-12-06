@@ -42,6 +42,113 @@ def _region(dist: float, cfg: ToyConfig) -> Region:
     return Region.NEAR if dist < cfg.near_far_split else Region.FAR
 
 
+class ToySim:
+    """The toy dynamics for one episode. `rollout` and `ToyEnv` both step this."""
+
+    def __init__(self, cfg: ToyConfig, car):
+        self.cfg = cfg
+        if car:
+            self.dist, self.speed, self.intent = car
+        else:
+            self.dist, self.speed, self.intent = 0.0, 0.0, None
+        self.alive = car is not None
+        self.progress = 0.0
+        self.going = False
+        self.n_go = 0
+
+    @property
+    def visible(self) -> bool:
+        return self.alive and self.dist < self.cfg.visible_dist
+
+    def core_obs(self) -> np.ndarray:
+        ego = np.array([0, self.progress, min(0.9, 0.3 * self.n_go), 1], np.float32)
+        slots = np.zeros((N_SLOTS, SLOT_DIM), np.float32)
+        if self.visible:
+            ttc = max(self.dist, 0.0) / self.speed / 20
+            slots[0] = (1, self.dist / 100, self.speed / 10, 0, ttc)
+        return np.concatenate([ego, slots.ravel()])
+
+    def reply(self, region: Region) -> Reply:
+        """What the lead car in this region says when asked for its intent."""
+        if self.alive and _region(self.dist, self.cfg) == region:
+            return Reply(Status.CONTENT, intent=self.intent)
+        return Reply(Status.EMPTY)
+
+    def step(self, go: bool):
+        """One env step. go=True starts (or keeps) the turn. Returns reward, terminated, outcome."""
+        cfg = self.cfg
+        if go:
+            self.going = True
+        prev_dist = self.dist
+        if self.going:
+            self.progress += 1 / cfg.turn_steps
+            self.n_go += 1
+        if self.alive:
+            self.dist -= self.speed * DT
+            # Turning cars leave the straight path; straight cars drive on past the ego.
+            turned_off = self.intent != Intent.STRAIGHT and self.dist < cfg.turn_off_dist
+            if turned_off or self.dist < -15.0:
+                self.alive = False
+
+        # Crash: a straight car passes the conflict point (dist goes from positive to
+        # zero or below) while the ego is partway through its turn.
+        in_window = cfg.conflict_window[0] <= self.progress <= cfg.conflict_window[1]
+        crash = (self.alive and self.intent == Intent.STRAIGHT and prev_dist > 0 >= self.dist
+                 and in_window)
+        arrived = not crash and self.progress >= 1 - 1e-9
+
+        reward = R_STEP
+        if arrived:
+            reward += R_SUCCESS
+        elif crash:
+            reward += R_CRASH
+        return reward, crash or arrived, 2 if crash else 1 if arrived else 0
+
+
+class ToyEnv:
+    """Step-wise toy simulator: reset from a seed, ask for replies, step with an action.
+
+    Draws the episode the same way generate_episode does. The observation returned by
+    reset/step has no message; call request() and read `message` for the replies of this step.
+    """
+
+    def __init__(self, cfg: ToyConfig = ToyConfig()):
+        self.cfg = cfg
+
+    def reset(self, seed: int) -> np.ndarray:
+        rng = np.random.default_rng(seed)
+        cfg = self.cfg
+        has_car = rng.random() < cfg.p_car
+        u = rng.random()
+        dist = rng.uniform(*cfg.start_dist_range)
+        speed = rng.uniform(*cfg.car_speed_range)
+        intent = Intent(int(np.searchsorted(np.cumsum(cfg.intent_probs), u, side="right").clip(0, 2)))
+        self.sim = ToySim(cfg, (dist, speed, intent) if has_car else None)
+        self.t = 0
+        self.replies = {}
+        return self.obs()
+
+    def obs(self) -> np.ndarray:
+        return np.concatenate([self.sim.core_obs(), self.message])
+
+    @property
+    def message(self) -> np.ndarray:
+        return encode_message(self.replies)
+
+    def request(self, region: Region) -> Reply:
+        """Ask a region for its lead car's intent. No time passes."""
+        self.replies[(Region(region), RequestKind.INTENT)] = self.sim.reply(Region(region))
+        return self.replies[(Region(region), RequestKind.INTENT)]
+
+    def step(self, action: int):
+        """Returns obs, reward, terminated, truncated, outcome. Replies last one step."""
+        reward, terminated, outcome = self.sim.step(action == ACTION_FASTER)
+        self.t += 1
+        self.replies = {}
+        truncated = not terminated and self.t >= self.cfg.max_steps
+        return self.obs(), reward, terminated, truncated, outcome
+
+
 def rollout(cfg: ToyConfig, rng, car, go_step=None, reveal_p=0.4) -> dict:
     """Simulate one episode.
 
@@ -49,27 +156,13 @@ def rollout(cfg: ToyConfig, rng, car, go_step=None, reveal_p=0.4) -> dict:
     which the ego starts turning (otherwise it starts at random). reveal_p is the chance per
     step that one region reports on its lead car.
     """
-    if car:
-        dist, speed, intent = car
-    else:
-        dist, speed, intent = 0.0, 0.0, None
-    alive = car is not None
-    progress = 0.0
-    going = False
-    n_go = 0
+    sim = ToySim(cfg, car)
 
     obs_rows, req_rows, status_rows, msg_intent_rows = [], [], [], []
     bits_rows, true_intent_rows, slot_intent_rows, lead_rows = [], [], [], []
     actions, rewards, terms, outcomes = [], [], [], []
 
     def snapshot():
-        ego = np.array([0, progress, min(0.9, 0.3 * n_go), 1], np.float32)
-        slots = np.zeros((N_SLOTS, SLOT_DIM), np.float32)
-        visible = alive and dist < cfg.visible_dist
-        if visible:
-            ttc = max(dist, 0.0) / speed / 20
-            slots[0] = (1, dist / 100, speed / 10, 0, ttc)
-
         # With some probability, one random region reports on its lead car.
         req = np.zeros((2, 2), bool)
         status = np.zeros((2, 2), np.int8)
@@ -77,27 +170,23 @@ def rollout(cfg: ToyConfig, rng, car, go_step=None, reveal_p=0.4) -> dict:
         replies = {}
         if rng.random() < reveal_p:
             r = Region(int(rng.integers(2)))
-            has_car = alive and _region(dist, cfg) == r
-            if has_car:
-                reply = Reply(Status.CONTENT, intent=intent)
-            else:
-                reply = Reply(Status.EMPTY)
+            reply = sim.reply(r)
             replies[(r, RequestKind.INTENT)] = reply
             req[r, 0] = True
             status[r, 0] = reply.status
-            msg_intent[r] = int(intent) if has_car else EMPTY_CLASS
+            msg_intent[r] = int(sim.intent) if reply.status == Status.CONTENT else EMPTY_CLASS
 
         # Privileged labels: the true intent of the car in each region.
         true_intent = np.full(2, EMPTY_CLASS, np.int8)
         lead = np.full(2, -1, np.int32)
-        if alive:
-            true_intent[_region(dist, cfg)] = int(intent)
-            lead[_region(dist, cfg)] = 0
+        if sim.alive:
+            true_intent[_region(sim.dist, cfg)] = int(sim.intent)
+            lead[_region(sim.dist, cfg)] = 0
         slot_intent = np.full(N_SLOTS, -1, np.int8)
-        if visible:
-            slot_intent[0] = int(intent)
+        if sim.visible:
+            slot_intent[0] = int(sim.intent)
 
-        obs_rows.append(np.concatenate([ego, slots.ravel(), encode_message(replies)]))
+        obs_rows.append(np.concatenate([sim.core_obs(), encode_message(replies)]))
         req_rows.append(req)
         status_rows.append(status)
         msg_intent_rows.append(msg_intent)
@@ -112,42 +201,21 @@ def rollout(cfg: ToyConfig, rng, car, go_step=None, reveal_p=0.4) -> dict:
         slow = rng.random() < 0.5
         if go_step is not None:
             go = t == go_step
-        if not going and go:
-            going = True
-        if going:
+        if not sim.going and go:
+            sim.going = True
+        if sim.going:
             actions.append(ACTION_FASTER)
         elif slow:
             actions.append(ACTION_SLOWER)
         else:
             actions.append(ACTION_IDLE)
 
-        prev_dist = dist
-        if going:
-            progress += 1 / cfg.turn_steps
-            n_go += 1
-        if alive:
-            dist -= speed * DT
-            # Turning cars leave the straight path; straight cars drive on past the ego.
-            turned_off = intent != Intent.STRAIGHT and dist < cfg.turn_off_dist
-            if turned_off or dist < -15.0:
-                alive = False
-
-        # Crash: a straight car passes the conflict point (dist goes from positive to
-        # zero or below) while the ego is partway through its turn.
-        in_window = cfg.conflict_window[0] <= progress <= cfg.conflict_window[1]
-        crash = alive and intent == Intent.STRAIGHT and prev_dist > 0 >= dist and in_window
-        arrived = not crash and progress >= 1 - 1e-9
-
-        reward = R_STEP
-        if arrived:
-            reward += R_SUCCESS
-        elif crash:
-            reward += R_CRASH
+        reward, terminated, outcome = sim.step(False)
         rewards.append(np.float32(reward))
-        terms.append(crash or arrived)
-        outcomes.append(2 if crash else 1 if arrived else 0)
+        terms.append(terminated)
+        outcomes.append(outcome)
         snapshot()
-        if crash or arrived:
+        if terminated:
             break
 
     T = len(actions)
