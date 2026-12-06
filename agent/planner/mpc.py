@@ -5,18 +5,20 @@ import torch
 
 from agent.world_model.interface import ACTION_FASTER, ACTION_IDLE, ACTION_SLOWER, N_ACTIONS
 
-SWITCH_PROB = 0.2  # a random sequence picks a new action with this chance each step (holds ~5 steps)
+SWITCH_PROB = 0.2  # while waiting, a sequence picks a new action with this chance each step
 
 
 def sample_sequences(n_seqs: int, horizon: int, generator=None, device="cpu") -> torch.Tensor:
     """int64 [n_seqs, horizon] of speed actions.
 
-    Random sequences hold an action for a few steps before switching. The first rows are always
-    the three constant sequences, then "idle for k steps, then faster" for every k, so a plan that
-    waits and then goes is always among the candidates.
+    Every sequence is "wait, then go": a waiting part of SLOWER/IDLE actions held for a few steps,
+    then FASTER until the end. This matches the toy, where the turn cannot be undone once it
+    starts, and it keeps the plans in the kind of action sequences the model was trained on.
+    The first rows are the constant sequences (all SLOWER, all IDLE, all FASTER) and "idle for k
+    steps, then FASTER" for every k, so the main candidates are always tried.
     """
     fixed = [torch.full((horizon,), a) for a in (ACTION_SLOWER, ACTION_IDLE, ACTION_FASTER)]
-    for k in range(horizon):
+    for k in range(1, horizon):
         seq = torch.full((horizon,), ACTION_FASTER)
         seq[:k] = ACTION_IDLE
         fixed.append(seq)
@@ -24,12 +26,14 @@ def sample_sequences(n_seqs: int, horizon: int, generator=None, device="cpu") ->
     n_rand = n_seqs - len(fixed)
     if n_rand <= 0:
         return fixed.to(device)
-    picks = torch.randint(N_ACTIONS, (n_rand, horizon), generator=generator)
+    # Waiting actions, held until a switch.
+    picks = torch.randint(2, (n_rand, horizon), generator=generator)  # 0 = SLOWER, 1 = IDLE
     switch = torch.rand(n_rand, horizon, generator=generator) < SWITCH_PROB
     switch[:, 0] = True
-    # Each step takes the action drawn at the most recent switch.
     last = torch.cummax(torch.where(switch, torch.arange(horizon), 0), dim=1).values
     rand = picks.gather(1, last)
+    go_at = torch.randint(horizon, (n_rand, 1), generator=generator)
+    rand = torch.where(torch.arange(horizon) >= go_at, ACTION_FASTER, rand)
     return torch.cat([fixed, rand]).to(device)
 
 

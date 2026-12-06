@@ -11,7 +11,7 @@ import torch
 from agent.planner.mpc import plan
 from agent.world_model.dreamer import load
 from agent.world_model.interface import ACTION_FASTER, ACTION_IDLE, no_message
-from agent.world_model.toy_data import ToyConfig, ToyEnv
+from agent.world_model.toy_data import ToyEnv
 from env.messages import Region
 from env.observation import split_obs
 
@@ -26,15 +26,18 @@ def run_planner(model, env, seed, ask, args, gen):
     while True:
         core, _ = split_obs(obs)
         state = model.observe(state, core[None], no_message(1))
-        for r in ask:
-            env.request(Region(r))
-            requests += 1
-        if ask:
-            state = model.update_message(state, env.message[None])
-        t0 = time.perf_counter()
-        action, _ = plan(model, state, args.n_seqs, args.horizon, args.n_samples, gen)
-        plan_time += time.perf_counter() - t0
-        decisions += 1
+        if env.t < args.idle_steps:
+            action = ACTION_IDLE
+        else:
+            for r in ask:
+                env.request(Region(r))
+                requests += 1
+            if ask:
+                state = model.update_message(state, env.message[None])
+            t0 = time.perf_counter()
+            action, _ = plan(model, state, args.n_seqs, args.horizon, args.n_samples, gen)
+            plan_time += time.perf_counter() - t0
+            decisions += 1
         state = model.record_action(state, action)
         obs, r, term, trunc, outcome = env.step(action)
         ret += r
@@ -42,13 +45,15 @@ def run_planner(model, env, seed, ask, args, gen):
             return ret, outcome, env.t, requests, decisions, plan_time
 
 
-def run_rule(env, seed, rule):
+def run_rule(env, seed, rule, idle_steps):
     obs = env.reset(seed)
     ret = 0.0
     while True:
         core, _ = split_obs(obs)
         visible = core[4] > 0  # first slot present flag
-        if rule == "go":
+        if env.t < idle_steps:
+            action = ACTION_IDLE
+        elif rule == "go":
             action = ACTION_FASTER
         else:  # wait: go when no car is visible and WAIT_STEPS have passed
             action = ACTION_FASTER if (not visible and env.t >= WAIT_STEPS) else ACTION_IDLE
@@ -66,22 +71,22 @@ def main(argv=None):
     ap.add_argument("--n_seqs", type=int, default=500)
     ap.add_argument("--horizon", type=int, default=30)
     ap.add_argument("--n_samples", type=int, default=8)
-    ap.add_argument("--start_dist", type=float, nargs=2, default=[50.0, 100.0],
-                    help="range of the west car's starting distance (m); the data used 50 100")
+    ap.add_argument("--idle_steps", type=int, default=25,
+                    help="steps every method waits before it may act, so the car is close")
     args = ap.parse_args(argv)
 
     torch.set_num_threads(4)
     model = load(args.model, "cpu")
-    env = ToyEnv(ToyConfig(start_dist_range=tuple(args.start_dist)))
+    env = ToyEnv()
     seeds = [args.seed * 100000 + 900000 + i for i in range(args.episodes)]
     methods = {
         "planner, no requests": lambda s, g: run_planner(model, env, s, [], args, g),
         "planner, ask both regions": lambda s, g: run_planner(model, env, s, [0, 1], args, g),
-        "wait rule (no car visible, t>=70)": lambda s, g: run_rule(env, s, "wait"),
-        "always go": lambda s, g: run_rule(env, s, "go"),
+        "wait rule (no car visible, t>=70)": lambda s, g: run_rule(env, s, "wait", args.idle_steps),
+        "always go (after idle)": lambda s, g: run_rule(env, s, "go", args.idle_steps),
     }
     print(f"model {args.model}  episodes {args.episodes}  n_seqs {args.n_seqs}  "
-          f"horizon {args.horizon}  n_samples {args.n_samples}  start_dist {args.start_dist}")
+          f"horizon {args.horizon}  n_samples {args.n_samples}  idle_steps {args.idle_steps}")
     print(f"{'method':36s} {'return':>7s} {'crash':>6s} {'success':>8s} {'steps':>6s} "
           f"{'req/ep':>7s} {'dec/s':>7s}")
     for name, fn in methods.items():
