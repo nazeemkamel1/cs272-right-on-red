@@ -41,6 +41,12 @@ done
 
 Every script lists its remaining options with `--help`.
 
+To render one episode as a GIF (or `--show` for the live window):
+
+```
+.venv/bin/python -m experiments.render_episode --driver intent --seed 40001 --out episode.gif
+```
+
 ## Where things are
 
 | What | Where | Contents |
