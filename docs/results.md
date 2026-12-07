@@ -165,6 +165,22 @@ Notes:
 
 Raw: `models/real3_*_eval_*.csv`.
 
+Confirmation on new seeds. The setup above was chosen on seeds 20000+, so we ran it again on 600 episodes with seeds 50000+ that had not been used for anything:
+
+| Communication | Return | Collision | Success | Requests | Bits |
+|---|---|---|---|---|---|
+| none | 0.28 ± 0.05 | 4.3% | 95.7% | 0 | 0 |
+| random | 0.40 ± 0.04 | 2.5% | 97.5% | 3.6 | 7.3 |
+| full | 0.45 ± 0.03 | 1.8% | 98.2% | 8.9 | 17.7 |
+
+Paired, full minus none: return +0.17 ± 0.05, collisions -2.5 ± 0.8 points. Random minus none: return +0.12 ± 0.05, collisions -1.8 ± 0.8 points.
+
+Hand-coded driver on the same 600 seeds: none -1.10 ± 0.11 with 27.7% collisions; oracle 0.33 ± 0.02 with no collisions and 9.3% timeouts.
+
+The gap holds on new seeds, a little smaller than on the seeds used for the choice (4.0% to 0.8% there). These are the numbers to report.
+
+Raw: `results/confirm/`.
+
 ## 6. Request policy and cost sweep
 
 Three PPO policies (seeds 0 to 2), 30,000 steps each, on the free nats 0.3 model with horizon 50. Sweep: 100 episodes on new seeds (30000+), the same episodes for every method. RL and random rows are the mean over the three policies; random asks at the same rate as the RL policy it is matched to.
