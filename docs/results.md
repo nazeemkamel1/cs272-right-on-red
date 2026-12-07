@@ -167,4 +167,28 @@ Raw: `models/real3_*_eval_*.csv`.
 
 ## 6. Request policy and cost sweep
 
-Not run yet on the final model. A first trial on an older model settled at 0.5 to 1.7 requests per episode.
+Three PPO policies (seeds 0 to 2), 30,000 steps each, on the free nats 0.3 model with horizon 50. Sweep: 100 episodes on new seeds (30000+), the same episodes for every method. RL and random rows are the mean over the three policies; random asks at the same rate as the RL policy it is matched to.
+
+| Method | c | Driving return | Return minus cost | Collision | Requests |
+|---|---|---|---|---|---|
+| none | any | 0.42 ± 0.08 | 0.42 | 2% | 0 |
+| full | 0.003 | 0.50 ± 0.06 | 0.47 | 1% | 8.6 |
+| full | 0.01 | 0.50 | 0.41 | 1% | 8.6 |
+| full | 0.03 | 0.50 | 0.24 | 1% | 8.6 |
+| full | 0.1 | 0.50 | -0.37 | 1% | 8.6 |
+| RL | 0.003 | 0.42 | 0.42 | 2.0% | 0.74 |
+| RL | 0.01 | 0.42 | 0.42 | 2.0% | 0.58 |
+| RL | 0.03 | 0.42 | 0.41 | 2.0% | 0.45 |
+| RL | 0.1 | 0.42 | 0.38 | 2.0% | 0.37 |
+| random | 0.003 | 0.44 | 0.44 | 1.7% | 0.77 |
+| random | 0.01 | 0.38 | 0.37 | 2.7% | 0.60 |
+| random | 0.03 | 0.38 | 0.36 | 2.7% | 0.50 |
+| random | 0.1 | 0.44 | 0.40 | 1.7% | 0.38 |
+
+Notes:
+- The RL policy asks less as the cost goes up (0.74 to 0.37 requests), so it uses the cost input. The three seeds differ a lot: about 1.2, 0.3 and 0.1 requests per episode.
+- Its driving result is the same as never asking: the same 2 crashes in 100 episodes for every policy and cost. The few requests it makes did not change an outcome.
+- Full and none differ by one crash in 100 episodes here, which is within noise. 100 episodes is too few to measure a difference of a few percent.
+- At the lowest cost, asking every step costs about 0.03 per episode and section 5 measured a gain of about 0.2, so the best policy there should ask often. PPO did not find this.
+
+Raw: `results/sweep.csv`, plot `results/tradeoff.png`.
