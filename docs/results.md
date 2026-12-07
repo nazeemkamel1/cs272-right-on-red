@@ -16,6 +16,12 @@ Planner with the world model, 600 new episodes (seeds 50000+, same episodes for 
 
 Paired, every step minus none: return +0.17 ± 0.05, collisions -2.5 ± 0.8 points.
 
+The per-episode files are in `results/confirm/`. This table is `results/confirm/table.md` with the numbers rounded, and it can be rebuilt with:
+
+```
+python -m experiments.summarize results/confirm/eval_*.csv
+```
+
 Hand-coded driver on the same episodes: seeing only visible cars -1.10 return with 27.7% collisions, knowing everything 0.33 with 0% collisions and 9.3% timeouts.
 
 One episode inside the model (seed 20011). Share of 200 imagined "go now" futures that end in a crash while the ego waits at the line:
