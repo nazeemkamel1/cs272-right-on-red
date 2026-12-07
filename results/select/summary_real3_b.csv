@@ -1,0 +1,6 @@
+method,episodes,return,return_se,collision,success,timeout,requests,bits,vs_none_return,vs_none_return_se,vs_none_collision,vs_none_collision_se
+"planner, no communication",400,0.2602,0.0643,0.05,0.95,0.0,0.0,0.0,,,,
+"planner, full communication",400,0.3945,0.0479,0.0275,0.975,0.0,8.485,16.97,0.1343,0.0515,-0.0225,0.009
+"planner, random request",400,0.3078,0.0596,0.0425,0.9575,0.0,2.5875,5.175,0.0476,0.0438,-0.0075,0.0075
+"gap driver, none",400,-1.4398,0.1384,0.3325,0.66,0.0075,0.0,0.0,,,,
+"gap driver, oracle",400,0.3331,0.0206,0.0,0.925,0.075,0.0,0.0,,,,

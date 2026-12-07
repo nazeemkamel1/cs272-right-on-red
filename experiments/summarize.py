@@ -1,8 +1,9 @@
-"""Turn the per-episode CSVs from experiments.evaluate into a results table.
+"""Summarize the per-episode CSVs from experiments.evaluate.
 
-Usage: python -m experiments.summarize results/confirm/eval_*.csv
-Prints a markdown table (mean and standard error per method) and the paired
-difference of each planner method against the planner without communication.
+Usage: python -m experiments.summarize results/confirm/eval_*.csv > results/confirm/summary.csv
+One row per method: mean and standard error over episodes. For the planner rows,
+vs_none_* is the paired difference against the planner without communication
+on the same episodes. Rates are fractions, not percent.
 """
 import csv
 import sys
@@ -10,6 +11,8 @@ import sys
 import numpy as np
 
 BASE = "planner, no communication"
+FIELDS = ["method", "episodes", "return", "return_se", "collision", "success", "timeout", "requests", "bits",
+          "vs_none_return", "vs_none_return_se", "vs_none_collision", "vs_none_collision_se"]
 
 
 def se(x):
@@ -24,24 +27,18 @@ def main(paths):
         picked = sorted((int(r["seed"]), float(r[key])) for r in rows if r["method"] == method)
         return np.array([v for _, v in picked])
 
-    print(f"{len(col(BASE, 'return'))} episodes per method, from {len(paths)} files\n")
-    print("| Method | Return | Collision | Success | Timeout | Requests | Bits |")
-    print("|---|---|---|---|---|---|---|")
+    out = csv.DictWriter(sys.stdout, FIELDS, lineterminator="\n")
+    out.writeheader()
     for m in methods:
         ret, crash, ok = col(m, "return"), col(m, "crashed"), col(m, "arrived")
-        timeout = ((crash == 0) & (ok == 0)).mean()
-        print(f"| {m} | {ret.mean():.3f} ± {se(ret):.3f} | {100 * crash.mean():.1f}% | {100 * ok.mean():.1f}% "
-              f"| {100 * timeout:.1f}% | {col(m, 'requests').mean():.1f} | {col(m, 'bits').mean():.1f} |")
-
-    print("\nPaired difference against the planner without communication (same episodes):\n")
-    print("| Method | Return | Collision (points) |")
-    print("|---|---|---|")
-    for m in methods:
-        if m == BASE or not m.startswith("planner"):
-            continue
-        d_ret = col(m, "return") - col(BASE, "return")
-        d_crash = 100 * (col(m, "crashed") - col(BASE, "crashed"))
-        print(f"| {m} | {d_ret.mean():+.3f} ± {se(d_ret):.3f} | {d_crash.mean():+.1f} ± {se(d_crash):.1f} |")
+        row = {"method": m, "episodes": len(ret), "return": ret.mean(), "return_se": se(ret),
+               "collision": crash.mean(), "success": ok.mean(), "timeout": ((crash == 0) & (ok == 0)).mean(),
+               "requests": col(m, "requests").mean(), "bits": col(m, "bits").mean()}
+        if m != BASE and m.startswith("planner"):
+            d_ret, d_crash = ret - col(BASE, "return"), crash - col(BASE, "crashed")
+            row.update(vs_none_return=d_ret.mean(), vs_none_return_se=se(d_ret),
+                       vs_none_collision=d_crash.mean(), vs_none_collision_se=se(d_crash))
+        out.writerow({k: round(v, 4) if isinstance(v, float) else v for k, v in row.items()})
 
 
 if __name__ == "__main__":
