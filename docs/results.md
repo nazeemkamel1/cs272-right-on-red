@@ -2,6 +2,37 @@
 
 Numbers from each experiment, in the order we ran them. Raw files are in `results/` and `models/`. Returns are mean per episode, with standard error where we have it.
 
+## Summary
+
+Final scenario: right turn on red, a building hides the west arm, cross cars at 10 m/s. Rewards: arrive +1, crash -5, -0.01 per step.
+
+Planner with the world model, 600 new episodes (seeds 50000+, same episodes for each row):
+
+| Communication | Return | Collision | Success | Requests | Bits |
+|---|---|---|---|---|---|
+| None | 0.28 ± 0.05 | 4.3% | 95.7% | 0 | 0 |
+| Random | 0.40 ± 0.04 | 2.5% | 97.5% | 3.6 | 7.3 |
+| Both regions every step | 0.45 ± 0.03 | 1.8% | 98.2% | 8.9 | 17.7 |
+
+Paired, every step minus none: return +0.17 ± 0.05, collisions -2.5 ± 0.8 points.
+
+Hand-coded driver on the same episodes: seeing only visible cars -1.10 return with 27.7% collisions, knowing everything 0.33 with 0% collisions and 9.3% timeouts.
+
+One episode inside the model (seed 20011). Share of 200 imagined "go now" futures that end in a crash while the ego waits at the line:
+
+| Time | Without asking | Told "straight" by both regions |
+|---|---|---|
+| 4.6 s | 32% | 92% |
+| 5.0 s | 50% | 98% |
+| 5.4 s | 85% | 76% |
+| 5.8 s | 2% | 4% |
+| Goes at | 6.8 s | 6.4 s |
+
+- Communication cuts planner collisions from 4.3% to 1.8%.
+- The planner is already careful without it (4% collisions against 28% for the hand-coded driver that sees the same thing).
+- The gain depends on the model: one of the four setups in section 5 showed none.
+- The learned request policy (section 6) does not beat never asking.
+
 ## 1. Oracle check with the hand-coded driver
 
 The gap driver stops at the line and goes when no relevant car is within 4 s of the conflict point. "None" sees only visible cars, "intent" asks both regions each step while waiting, "oracle" knows every car's position and intent.
